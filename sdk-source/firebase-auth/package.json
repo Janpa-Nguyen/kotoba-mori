@@ -1,0 +1,16 @@
+{
+  "version": "1.0.0",
+  "name": "kotoba-auth-persistence-build",
+  "dependencies": {
+    "@firebase/component": "0.7.6",
+    "@firebase/app": "0.16.8",
+    "esbuild": "0.25.12",
+    "tslib": "2.8.1",
+    "idb": "7.1.1",
+    "@firebase/logger": "0.5.2",
+    "@firebase/auth": "1.13.13",
+    "@firebase/util": "1.15.4"
+  },
+  "type": "module",
+  "private": true
+}

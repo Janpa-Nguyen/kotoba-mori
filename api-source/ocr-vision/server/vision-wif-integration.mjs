@@ -69,7 +69,7 @@ export function selfDeclarationRebindPreview(old,incumbentCfg,targetCfg,now){
  if(!validState(document,targetCfg,{enabled:false})||digest([document.lastNow,document.attempts,document.grants])!==digest([old.lastNow,old.attempts,old.grants]))throw Error('self-rebind-ineligible');
  return {collection:LEDGER_COLLECTION,id:LEDGER_ID,project:targetCfg.projectId,database:targetCfg.databaseId,document,proof:{sourceVersion:2,targetVersion:2,sourceDigest:digest(old),targetDigest:digest(document),historyDigest:digest([old.lastNow,old.attempts]),grantsDigest:digest(old.grants),sourceBinding:incumbentCfg.binding,targetBinding:targetCfg.binding,attempts:old.attempts.length,grants:old.grants.length,lastNow:old.lastNow,sourceDeployment:incumbentCfg.wif.deploymentId,targetDeployment:targetCfg.wif.deploymentId}};
 }
-// Pure same-mode V2 -> V2 deployment rebind only. The source is exact V262;
+// Pure same-mode V2 -> V2 deployment rebind only. The source is exact V263;
 // user eligibility/disclosure, provider limits, attempts/grants/clock stay
 // identical. No authority or write operation is provided by this function.
 export function selfDeclarationSameModeRebindPreview(old,incumbentCfg,targetCfg,now){

@@ -20,7 +20,7 @@ function authStep(p,signal,deadline){
 export async function token(signal,expectedUid){
  const conf=globalThis.KOTOBA_MORI_AUTH_SETTINGS?.firebase;
  if(!conf||!conf.apiKey||conf.authDomain!==conf.projectId+'.firebaseapp.com')throw Error('groq-auth');
- firebase ||= import('/km-firebase-auth.js').then(sdk=>sdk.initializeAuth(sdk.initializeApp(conf,'kotoba-mori-auth'),{persistence:[sdk.browserSessionPersistence,sdk.inMemoryPersistence]})).catch(e=>{firebase=null;throw e});
+ firebase ||= import('/km-firebase-auth-persistent.js').then(sdk=>{if(typeof sdk.initializeKotobaPersistentAuth!=='function')throw Error('groq-auth');return sdk.initializeKotobaPersistentAuth(conf)}).catch(e=>{firebase=null;throw e});
  const deadline=performance.now()+12000;
  try{
   const a=await authStep(firebase,signal,deadline);await authStep(a.authStateReady(),signal,deadline);check(signal);
@@ -34,11 +34,12 @@ export async function token(signal,expectedUid){
 // rechecked before each upload. No anonymous/guest POST, no polling, no
 // Auth0 token substitution, no audio or credential logging.
 export const INDEPENDENT_STATUS_GUARD='independent-run-v1';
-export async function cloudStatus(signal,expectedUid,requireIndependentRuns=false){
+export const MULTI_JOB_STATUS_GUARD='multi-slot-v1';
+export async function cloudStatus(signal,expectedUid,requireIndependentRuns=false,requireMultiJobs=false){
  try{
   const auth=await token(signal,expectedUid);check(signal);if(!auth.isCurrent())throw Error('groq-auth');const {idToken}=auth;
   const r=await fetch('/api/groq-pilot',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(20000)]),headers:{'Content-Type':'application/octet-stream','Authorization':'Bearer '+idToken,'x-km-action':'status','x-km-disclosure':'groq-pilot-status-v1'},body:new Uint8Array(0)});
-  const data=r.ok?await r.json():null,code=data?.code;if(requireIndependentRuns&&data?.independentRuns!==true)return null;if(code==='signed-in-queue-available'&&data.parallel===4)return data.shortParallel===true?'signed-in-queue-all-parallel-available':'signed-in-queue-parallel-available';return ['owner-pilot-available','signed-in-cloud-available','signed-in-queue-available'].includes(code)?code:null;
+  const data=r.ok?await r.json():null,code=data?.code;if(requireIndependentRuns&&data?.independentRuns!==true||requireMultiJobs&&data?.multiJobs!==true)return null;if(code==='signed-in-queue-available'&&data.parallel===4)return data.shortParallel===true?'signed-in-queue-all-parallel-available':'signed-in-queue-parallel-available';return ['owner-pilot-available','signed-in-cloud-available','signed-in-queue-available'].includes(code)?code:null;
  }catch(e){if(expectedUid){if(['groq-auth-timeout','groq-auth','groq-cancelled'].includes(e?.message))throw e;throw Error('groq-connection')}return null}
 }
 export async function ownerCloudAvailable(signal){return ['owner-pilot-available','signed-in-cloud-available','signed-in-queue-available','signed-in-queue-parallel-available','signed-in-queue-all-parallel-available'].includes(await cloudStatus(signal))}

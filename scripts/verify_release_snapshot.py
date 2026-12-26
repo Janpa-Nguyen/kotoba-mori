@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify public source and reproduce exact V263 pack from authorized local release inputs.
+"""Verify public source and reproduce exact V264 pack from authorized local release inputs.
 No network, provider calls, secret reads outside the supplied release directory, or overwrite.
 """
 from pathlib import Path,PurePosixPath
@@ -40,8 +40,8 @@ def ownmap(rows):
 def prodmap(rows,prefix=''):
  return hashlib.sha256(''.join(r['sha256']+'  '+r['path'][len(prefix):]+'\n' for r in rows).encode()).hexdigest()
 def manifest():
- m=json.loads((ROOT/'release/v263-manifest.json').read_bytes())
- if m.get('schema')!=1 or m.get('release')!='V263' or m.get('fullPackedRuntimeIncludedInGit') is not False:raise ValueError('unexpected release manifest')
+ m=json.loads((ROOT/'release/v264-manifest.json').read_bytes())
+ if m.get('schema')!=1 or m.get('release')!='V264' or m.get('fullPackedRuntimeIncludedInGit') is not False:raise ValueError('unexpected release manifest')
  rows=m['records'];paths=[r['path'] for r in rows]
  if paths!=sorted(paths) or len(set(x.casefold() for x in paths))!=len(paths):raise ValueError('duplicate or unsorted paths')
  repo_paths=set()
@@ -60,6 +60,17 @@ def manifest():
  if ownmap(rows)!=m['packedMapSHA256'] or ownmap(st)!=m['staticMapSHA256'] or ownmap(fu)!=m['functionsMapSHA256']:raise ValueError('manifest map mismatch')
  maps=m['verifiedProductionReleaseMaps']
  if prodmap(rows)!=maps['output'] or prodmap(st,'static/')!=maps['static'] or prodmap(fu,'functions/')!=maps['functions']:raise ValueError('production map mismatch')
+ aux=m.get('auxiliarySourceFiles')
+ expected_aux={'sdk-source/firebase-auth/'+n for n in ('bundle.mjs','entry.mjs','package-lock.json','package.json')}
+ if not isinstance(aux,list) or len(aux)!=4 or {x['path'] for x in aux}!=expected_aux:raise ValueError('SDK recipe path set mismatch')
+ for x in aux:
+  relpath(x['path'])
+  if not isinstance(x['bytes'],int) or x['bytes']<0 or len(x['sha256'])!=64 or any(c not in '0123456789abcdef' for c in x['sha256']):raise ValueError('SDK recipe pin')
+ recipe=m['generatedSDKRecipe'];by_path={x['path']:x for x in rows}
+ for k,bk,sk in [('runtimePath','runtimeBytes','runtimeSHA256'),('legacyRuntimePath',None,'legacyRuntimeSHA256')]:
+  packed=by_path[recipe[k]]
+  if packed['input']!='owner-controlled-release' or packed['sha256']!=recipe[sk] or (bk and packed['bytes']!=recipe[bk]):raise ValueError('SDK runtime map mismatch')
+ if recipe['sourceDirectory']!='sdk-source/firebase-auth' or recipe['runtimePath']!='static/km-firebase-auth-persistent.js' or recipe['legacyRuntimePath']!='static/km-firebase-auth.js' or recipe['offlineRebuildVerified'] is not True or recipe['runtimeStillOwnerControlled'] is not True:raise ValueError('SDK recipe metadata mismatch')
  return m
 def verify_file(p,n,h,label):
  if p.stat().st_size!=n or digest(p)!=h:raise ValueError('byte/hash mismatch: '+label)
@@ -73,6 +84,10 @@ def verify_repo(m):
  for d in ('dist','api-source'):
   actual|={d+'/'+x for x in files(ROOT/d)}
  if actual!=allowed:raise ValueError('unexpected or missing public source paths')
+ extra=set()
+ for r in m['auxiliarySourceFiles']:
+  p=safe_file(ROOT,r['path']);verify_file(p,r['bytes'],r['sha256'],r['path']);extra.add(r['path'])
+ if {'sdk-source/'+x for x in files(ROOT/'sdk-source')}!=extra:raise ValueError('unexpected or missing SDK source recipe')
  return len(expected)
 def verify_pack(m,root):
  root=Path(root).absolute()
@@ -94,13 +109,13 @@ def main():
  a=p.parse_args();m=manifest();n=verify_repo(m)
  if a.verify_repo:
   if a.output:p.error('--output only for --materialize')
-  print(f'PASS public source snapshot: {n} files; no provider or deploy. V263 private/asset inputs are not included.')
+  print(f'PASS public source snapshot: {n} mapped files + 4 SDK recipe files; no provider or deploy. V264 private/asset inputs are not included.')
  elif a.verify_pack:
   if a.output:p.error('--output only for --materialize')
-  verify_pack(m,a.verify_pack);print(f'PASS owner-controlled exact V263 packed release: {m["counts"]["packedFiles"]} files, {m["counts"]["packedBytes"]} bytes.')
+  verify_pack(m,a.verify_pack);print(f'PASS owner-controlled exact V264 packed release: {m["counts"]["packedFiles"]} files, {m["counts"]["packedBytes"]} bytes.')
  else:
   if not a.output:p.error('--materialize requires --output')
-  materialize(m,a.materialize,a.output);print('PASS materialized exact V263 release; no deployment.')
+  materialize(m,a.materialize,a.output);print('PASS materialized exact V264 release; no deployment.')
 if __name__=='__main__':
  try:main()
  except (ValueError,OSError,KeyError,TypeError) as e:print('STOP: '+str(e),file=sys.stderr);sys.exit(1)

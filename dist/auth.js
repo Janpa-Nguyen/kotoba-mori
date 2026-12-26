@@ -188,7 +188,7 @@
     initPromise = (async () => {
       let timer;
       try {
-        // No provider code, endpoint or account lookup is loaded on the guest page.
+        // Restore the official same-origin Firebase session on page open.
         const timeout = new Promise((_, reject) => {timer = setTimeout(() => reject(new Error('auth init timeout')), 12000);});
 
         if (!client) {
@@ -200,9 +200,9 @@
             say(unavailable); return;
           }
           if (!officialConfig(conf.firebase)) throw new Error('auth config invalid');
-          const sdk = await Promise.race([import('./km-firebase-auth.js'), timeout]);
-          const app = sdk.initializeApp(conf.firebase,'kotoba-mori-auth');
-          const auth = sdk.initializeAuth(app,{persistence:[sdk.browserSessionPersistence,sdk.inMemoryPersistence]});
+          const sdk = await Promise.race([import('./km-firebase-auth-persistent.js'), timeout]);
+          if(typeof sdk.initializeKotobaPersistentAuth!=='function')throw new Error('auth sdk update required');
+          const auth = await Promise.race([sdk.initializeKotobaPersistentAuth(conf.firebase),timeout]);
           auth.languageCode = 'vi';
           // Keep a single initialized Firebase client: do not create sessions on retries.
           client = {auth,sdk};
@@ -323,6 +323,7 @@
   });
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void validateNamed();});
   render();
+  if(!ret)void connect();
   if(ret){dialog.showModal();
     if(!cfgOK){say('Phương thức đăng nhập bằng tên chưa được bật trên website này.','error');}
     else {void connect().then(()=>{if(state==='ready' && !currentUser)return namedState();

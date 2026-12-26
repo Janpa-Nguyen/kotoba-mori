@@ -2,3 +2,4 @@
 dist/** -text
 api-source/** -text
 release/** -text
+sdk-source/** -text

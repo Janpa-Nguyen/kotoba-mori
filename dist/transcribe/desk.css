@@ -60,3 +60,6 @@
 .history-draft-mark{color:var(--bad);font-weight:700}.gap-listen{min-height:27px;padding:2px 5px;font-size:inherit;color:var(--green);background:transparent;vertical-align:baseline;margin:2px 1px}.gap-listen:disabled{opacity:.7}
 
 .review-chip{display:block;width:15px;height:15px;line-height:14px;margin:3px 0 0 auto;text-align:center;border:1px solid var(--bad);border-radius:50%;font-weight:700;color:var(--bad);font-size:10px;user-select:none;cursor:help;letter-spacing:0}
+
+/* Cloud transfer disclosure lives next to the intentional primary action. */
+.groq-direct-note{font-size:12px;line-height:1.45;color:var(--mid);margin:8px 0 3px;overflow-wrap:anywhere}.groq-direct-note a{color:var(--green);text-decoration:underline;text-underline-offset:2px}#groqDirectReplace{color:var(--bad);margin:3px 0}.groq-direct-note[hidden]{display:none}

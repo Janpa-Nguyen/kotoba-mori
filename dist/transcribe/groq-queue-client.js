@@ -1,11 +1,11 @@
-import {token,digest,wavChunk,groqModel,cloudStatus,INDEPENDENT_STATUS_GUARD} from './groq-client.js';
+import {token,digest,wavChunk,groqModel,cloudStatus,INDEPENDENT_STATUS_GUARD,MULTI_JOB_STATUS_GUARD} from './groq-client.js';
 import {fingerprint} from './history-store.js';
 import {HZ} from './groq-plan.js';
 import {planDurableQueue,QUEUE_MAX,queueReview} from './groq-queue-plan.js';
-import {runQueue,recoverStoppedQueue,validateQueue,attemptReceipt,INDEPENDENT_RUN_ENGINE_GUARD} from './groq-queue-engine.js';
+import {runQueue,recoverStoppedQueue,validateQueue,attemptReceipt,INDEPENDENT_RUN_ENGINE_GUARD,MULTI_JOB_ENGINE_GUARD} from './groq-queue-engine.js';
 import {loadQueue,saveQueue,createQueue,lockQueue} from './groq-queue-store.js';
 export const TURBO_ALTERNATE_GUARD='alternate-journal-v1';
-export const NEW_RUN_GUARD=INDEPENDENT_STATUS_GUARD==='independent-run-v1'&&INDEPENDENT_RUN_ENGINE_GUARD==='independent-run-v1'?'independent-run-v1':null;
+export const NEW_RUN_GUARD=INDEPENDENT_STATUS_GUARD==='independent-run-v1'&&INDEPENDENT_RUN_ENGINE_GUARD==='independent-run-v1'&&MULTI_JOB_STATUS_GUARD==='multi-slot-v1'&&MULTI_JOB_ENGINE_GUARD==='multi-slot-v1'?'independent-run-v1':null;
 const LIMIT=256_000_000,enc=new TextEncoder(),language={auto:'',japanese:'ja',vietnamese:'vi',english:'en'},model={'groq-large':'whisper-large-v3','groq-turbo':'whisper-large-v3-turbo'};
 const check=s=>{if(s.aborted)throw Error('queue-paused')};
 function sleep(secs,signal){return new Promise((resolve,reject)=>{if(signal.aborted)return reject(Error('queue-paused'));const abort=()=>{clearTimeout(t);reject(Error('queue-paused'))},t=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve()},secs*1000);signal.addEventListener('abort',abort,{once:true})})}
@@ -91,14 +91,14 @@ export async function runQueueGroq({file,duration,chosenModel,lang,resumeId=null
   check(signal);if(!first.isCurrent?.()||!stillCurrent())throw Error('queue-paused');
   if(await requestConsent({kind:'transcribe',fileName:file.name,model:chosenModel,duration:plan.duration,parts:plan.parts.length,requests:plan.requests,billed:plan.billed,resume:resuming,restart:false,newRun:!resuming,queue:true})!==true)throw Error('queue-paused');
   check(signal);if(!stillCurrent())throw Error('queue-paused');await token(signal,first.uid);check(signal);
-  if(await cloudStatus(signal,first.uid,true)!==expectedCloudMode)throw Error('queue-preference-update');
+  if(await cloudStatus(signal,first.uid,true,true)!==expectedCloudMode)throw Error('queue-preference-update');
   check(signal);if(!first.isCurrent?.()||!stillCurrent())throw Error('queue-paused');
   const call=transport(first,chosenModel,lang,signal,onAttempt,stillCurrent,onPhase);
   const hashesFor=async(part)=>{const h=[];for(const ch of part.plan.chunks){check(signal);if(!stillCurrent())throw Error('queue-paused');h.push(await digest(wavChunk(pcm.subarray(part.from,part.to),ch)))}return h};
   const startKnown=existing?.parts.reduce((n,p)=>n+p.outputs.length+(p.lane?.buffer.length||0),0)||0;
   const suppressIfStale=r=>({...r,suppressHistory:r.knownChunks<=startKnown});
   try{
-   const result=await runQueue({parallelLimit:['signed-in-queue-parallel-available','signed-in-queue-all-parallel-available'].includes(expectedCloudMode)?4:0,overlapsFor:async part=>{const out=[];for(let i=0;i+1<part.plan.chunks.length;i++){check(signal);const a=part.plan.chunks[i],b=part.plan.chunks[i+1],from=Math.max(a.from,b.from),to=Math.min(a.to,b.to),pcmPart=pcm.subarray(part.from,part.to);if(to<=from)throw Error('queue-hashes');out.push(await digest(wavChunk(pcmPart,{from,to}).slice(44)))}return out},scope,load:async()=>{const q=await loadQueue(id);if(resuming&&!q)throw Error('queue-not-found');if(!resuming&&q)throw Error('queue-storage');return q},save:saveQueue,create:async q=>{await createQueue(q);if(stillCurrent())onRunIdentity(id)},jobId:()=>crypto.randomUUID(),call,prepareChunk:async(p,ix)=>{const label='phần '+(p.index+1)+'/'+plan.parts.length+' · đoạn '+(ix+1)+'/'+p.plan.chunks.length;onPhase('Đang xác thực tài khoản · '+label+'…');check(signal);if(!stillCurrent())throw Error('queue-paused');return {...await token(signal,first.uid),label}},
+   const result=await runQueue({multiRun:true,parallelLimit:['signed-in-queue-parallel-available','signed-in-queue-all-parallel-available'].includes(expectedCloudMode)?4:0,overlapsFor:async part=>{const out=[];for(let i=0;i+1<part.plan.chunks.length;i++){check(signal);const a=part.plan.chunks[i],b=part.plan.chunks[i+1],from=Math.max(a.from,b.from),to=Math.min(a.to,b.to),pcmPart=pcm.subarray(part.from,part.to);if(to<=from)throw Error('queue-hashes');out.push(await digest(wavChunk(pcmPart,{from,to}).slice(44)))}return out},scope,load:async()=>{const q=await loadQueue(id);if(resuming&&!q)throw Error('queue-not-found');if(!resuming&&q)throw Error('queue-storage');return q},save:saveQueue,create:async q=>{await createQueue(q);if(stillCurrent())onRunIdentity(id)},jobId:()=>crypto.randomUUID(),call,prepareChunk:async(p,ix)=>{const label='phần '+(p.index+1)+'/'+plan.parts.length+' · đoạn '+(ix+1)+'/'+p.plan.chunks.length;onPhase('Đang xác thực tài khoản · '+label+'…');check(signal);if(!stillCurrent())throw Error('queue-paused');return {...await token(signal,first.uid),label}},
     bytesFor:(p,ch)=>wavChunk(pcm.subarray(p.from,p.to),ch),hashesFor,
     signal,progress,partial:r=>onPartial(suppressIfStale(r)),sleep});if(plan.parts.length===1&&!result.hasSpeech)throw Error('empty');return suppressIfStale(result);
   }catch(e){

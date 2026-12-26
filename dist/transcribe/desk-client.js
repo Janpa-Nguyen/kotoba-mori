@@ -8,7 +8,7 @@ import {requestGroqConsent} from './groq-consent.js';
 try{const theme=localStorage.getItem('kotoba-mori-theme');if(theme==='dark'||theme==='light')document.documentElement.dataset.theme=theme}catch{}
 const $=id=>document.getElementById(id), fileInput=$('file'), start=$('start'), cancel=$('cancel'), player=$('player'), status=$('status');
 const engine=$('engineMode'),engineStatus=$('engineStatus');const showEngine=x=>{if(engineStatus)engineStatus.textContent=({gpu:'Đang dùng GPU và CPU.',cpu:'Đang dùng CPU.',legacy:'Đã chuyển về CPU tiêu chuẩn.'})[x]||'';};const engineFor=key=>key==='base-word'&&['gpu','cpu'].includes(engine?.value)?engine.value:'legacy';if(engine){const gpu=engine.querySelector('option[value=gpu]');if(gpu&&!navigator.gpu)gpu.disabled=true;engine.addEventListener('change',()=>showEngine(''));}
-const model=$('model'),mf=$('modelFiles'),ml=$('localOption');let modelFiles=[],cloudAttempt=false,cloudQueueAttempt=false,cloudAllowed=false,cloudMode=null,cloudSnapshot=null,cloudMayHaveSent=false;
+const model=$('model'),mf=$('modelFiles'),ml=$('localOption');let modelFiles=[],cloudAttempt=false,cloudQueueAttempt=false,cloudAllowed=false,cloudMode=null,cloudIdentity=null,cloudSnapshot=null,cloudMayHaveSent=false;
 // A verified cloud preference is only a fresh-page default. Any user
 // interaction with the selector (including keeping a local model) wins.
 let modelTouched=false,autoTurboDefault=false,internalModelChange=false,seenModel=model.value;
@@ -17,7 +17,7 @@ for(const event of ['focus','pointerdown','keydown'])model.addEventListener(even
 // Startup hydrates controls with a synthetic change for the SAME value.
 // It is not an explicit user choice. Real or changed-value events are.
 model.addEventListener('change',e=>{const changed=model.value!==seenModel;seenModel=model.value;if(e.isTrusted||changed)touchedModel()});
-function hideCloud(){cloudAllowed=false;cloudMode=null;if(groqModel(model.value)){model.value='nano';model.dispatchEvent(new Event('change'))}for(const opt of [...model.options])if(groqModel(opt.value))opt.remove()}
+function hideCloud(){cloudAllowed=false;cloudMode=null;cloudIdentity=null;if(groqModel(model.value)){model.value='nano';model.dispatchEvent(new Event('change'))}for(const opt of [...model.options])if(groqModel(opt.value))opt.remove()}
 async function showOwnerSetup(){
  // This panel does not exist in HTML or on a normal/public route. An explicit
  // owner setup URL may check eligibility; only verified server success renders UI.
@@ -49,19 +49,26 @@ async function admitCloudUI(){
  if(owner&&q.get('benchmark')==='1'){const mod=await import('./groq-benchmark-owner.js');await mod.mountBenchmark($('setup'));return;}
  // Logged-out/named-login-only tabs cannot obtain Firebase password token,
  // so no status POST. A named-login marker is a UI hint, never authentication.
- const mode=cloudAPI.INDEPENDENT_STATUS_GUARD==='independent-run-v1'?await cloudStatus(AbortSignal.timeout(20000),undefined,true):null;
+ const signal=AbortSignal.timeout(20000);let mode=null,identity=null;
+ // Bind the single intentional transfer action to the same already-verified
+ // Firebase account. Keep only the current-user predicate, never its token.
+ if(cloudAPI.INDEPENDENT_STATUS_GUARD==='independent-run-v1'&&cloudAPI.MULTI_JOB_STATUS_GUARD==='multi-slot-v1'&&typeof cloudAPI.token==='function')try{
+  const a=await cloudAPI.token(signal);
+  if(a?.isCurrent?.()===true){mode=await cloudStatus(signal,a.uid,true,true);if(a.isCurrent()===true)identity={isCurrent:a.isCurrent};}
+ }catch{}
+ if(!identity)mode=null;
  if(mode!=='signed-in-queue-all-parallel-available'){
   let named=false;try{named=sessionStorage.getItem('kotoba:managed:restore:1')==='1'}catch{}
   if(named){const n=document.createElement('p');n.id='groqNamedHint';n.className='hint';n.textContent='Nếu đang đăng nhập bằng tên tài khoản, Groq Cloud chưa hỗ trợ phiên này. Hãy dùng Đăng nhập email ở Bàn học trong cùng tab.';$('modelHint').after(n)}
   return;
  }
- cloudAllowed=true;cloudMode=mode;
+ cloudAllowed=true;cloudMode=mode;cloudIdentity=identity;
  // Do not auto-prefer a cloud model unless the matching guarded durable
  // runner is present. A mixed cached deployment must remain safe.
  let guardedQueue=false;
  if(mode==='signed-in-queue-all-parallel-available'){
   try{guardedQueue=validIndependentQueue(await import('./groq-queue-client.js'))}catch{}
-  if(!cloudAllowed||cloudMode!==mode)return;if(!guardedQueue){hideCloud();return;}
+  if(!cloudAllowed||cloudMode!==mode||cloudIdentity!==identity||identity.isCurrent()!==true){hideCloud();return;}if(!guardedQueue){hideCloud();return;}
  }
  const suffix=mode==='owner-pilot-available'?' (thử nghiệm chủ sở hữu)':'';
  for(const [value,text] of [['groq-turbo','Cloud · Groq Turbo'],['groq-large','Cloud · Groq Large v3']])if(!model.querySelector('option[value="'+value+'"]'))model.add(new Option(text+suffix,value));
@@ -73,14 +80,25 @@ async function admitCloudUI(){
 }
 mf.onchange=()=>{modelFiles=Array.from(mf.files||[]);$('localStatus').textContent=modelFiles.length?'Đã chọn '+modelFiles.length+' tệp mô hình':'Chưa chọn bộ riêng';$('clearModel').hidden=!modelFiles.length;};
 $('clearModel').onclick=()=>{mf.value='';mf.onchange();};model.addEventListener('change',()=>{ml.hidden=model.value!=='nano';if($('engineField'))$('engineField').hidden=model.value!=='base-word';showEngine('');
- const cloud=groqModel(model.value);if($('processingFlag'))$('processingFlag').textContent=cloud?'Groq Cloud · có gửi âm thanh':'Xử lý trên thiết bị';if($('privacyLocal'))$('privacyLocal').hidden=cloud;if($('privacyCloud'))$('privacyCloud').hidden=!cloud;const label=start.lastChild;if(label?.nodeType===3)label.nodeValue=cloud?'Chép lời qua Groq':'Chép lời trên máy';$('fileHint').textContent=cloud?(['signed-in-queue-available','signed-in-queue-parallel-available','signed-in-queue-all-parallel-available'].includes(cloudMode)?'Tối đa 60 phút · ≤ 256 MB · hàng đợi cloud':'Thử nghiệm · ≤ 25 phút · ≤ 256 MB'):'Âm thanh, video · ≤ 60 phút · ≤ 1 GB';
- $('modelHint').textContent=cloud?(cloudMode==='owner-pilot-available'?'Chỉ tài khoản Firebase của chủ sở hữu. ':'Dành cho tài khoản email Firebase đã đăng nhập. ')+(['signed-in-queue-available','signed-in-queue-parallel-available','signed-in-queue-all-parallel-available'].includes(cloudMode)?(cloudMode==='signed-in-queue-all-parallel-available'?'Tệp nhiều đoạn chạy tối đa 4 cùng lúc; một đoạn chạy bình thường. Có thể chờ hạn mức chung. Cần xác nhận từng tệp.':'Tệp trên 25 phút được chia và tiếp tục theo hạn mức chung; cần xác nhận từng tệp.'):'Cần xác nhận gửi tệp này đến Groq; không tự gửi lại.'):model.value==='nano'?'Lần đầu tải khoảng 258 MB. Chép thành văn bản để sửa và tải TXT; Nano không tạo phụ đề SRT.':model.value==='base-word'?'Dùng Whisper Base trên thiết bị (khoảng 65 MB lần đầu). Tô theo từ hoặc cụm có mốc âm thanh ước lượng; không gửi tệp nghe.':model.value==='small'?'Lần đầu tải khoảng 263 MB, gồm trọng số từ Hugging Face. Nên dùng máy tính có nhiều RAM. Không tự chuyển sang chế độ nhẹ.':'Lần đầu tải khoảng 65 MB, toàn bộ từ Kotoba Mori. Dùng ít bộ nhớ hơn, nhưng có thể chép sai nhiều từ hơn.';
+ const cloud=groqModel(model.value);if($('processingFlag'))$('processingFlag').textContent=cloud?'Groq Cloud · có gửi âm thanh':'Xử lý trên thiết bị';if($('privacyLocal'))$('privacyLocal').hidden=cloud;if($('privacyCloud'))$('privacyCloud').hidden=!cloud;const label=start.lastChild;if(label?.nodeType===3)label.nodeValue=cloud?'Gửi và chép qua Groq':'Chép lời trên máy';syncGroqDirectNote();$('fileHint').textContent=cloud?(['signed-in-queue-available','signed-in-queue-parallel-available','signed-in-queue-all-parallel-available'].includes(cloudMode)?'Tối đa 60 phút · ≤ 256 MB · hàng đợi cloud':'Thử nghiệm · ≤ 25 phút · ≤ 256 MB'):'Âm thanh, video · ≤ 60 phút · ≤ 1 GB';
+ $('modelHint').hidden=cloud; $('modelHint').textContent=cloud?'':model.value==='nano'?'Lần đầu tải khoảng 258 MB. Chép thành văn bản để sửa và tải TXT; Nano không tạo phụ đề SRT.':model.value==='base-word'?'Dùng Whisper Base trên thiết bị (khoảng 65 MB lần đầu). Tô theo từ hoặc cụm có mốc âm thanh ước lượng; không gửi tệp nghe.':model.value==='small'?'Lần đầu tải khoảng 263 MB, gồm trọng số từ Hugging Face. Nên dùng máy tính có nhiều RAM. Không tự chuyển sang chế độ nhẹ.':'Lần đầu tải khoảng 65 MB, toàn bộ từ Kotoba Mori. Dùng ít bộ nhớ hơn, nhưng có thể chép sai nhiều từ hơn.';
 });
 $('language').addEventListener('change',()=>{$('viHint').hidden=$('language').value!=='vietnamese'});
 if(typeof navigator.deviceMemory==='number'&&navigator.deviceMemory<=4){const info=document.querySelector('.info');const n=document.createElement('p');n.textContent='Trình duyệt báo thiết bị có ít bộ nhớ. Hãy thử tệp vài giây; nếu đứng máy, dùng máy tính có nhiều RAM hơn.';info.append(n);}
 let file=null,run=0,selectionRevision=0,busy=false,worker=null,resultURL='',resultName='',segments=[],timed=false,edited=false,hasEnds=false,lastQueueRun=null;
 const durationMax=300, maxBytes=1_000_000_000,maxSeconds=3600, maxSamples=durationMax*16000;let longAbort=null,partial=false,unsavedPartial=false;
 let historyRecord=null,historyUI=null,historyWrites=Promise.resolve(),historySerial=0,restoreSerial=0,restoreRecord=null,restoreAbort=null,historyTimer=null,liveDraft=null,resultGaps=[];
+const directLabel='Gửi và chép qua Groq',visible=e=>!!e?.isConnected&&!e.hidden&&e.getClientRects().length>0&&getComputedStyle(e).visibility==='visible';
+function syncGroqDirectNote(){
+ const note=$('groqDirectDisclosure'),warning=$('groqDirectReplace'),cloud=groqModel(model.value);
+ if(!note||!warning)return;note.hidden=!cloud;warning.hidden=!cloud||!(edited||unsavedPartial);
+ if(cloud)start.setAttribute('aria-describedby','groqDirectDisclosure'+(warning.hidden?'':' groqDirectReplace'));else start.removeAttribute('aria-describedby');
+}
+function directStartReady(e,replacing){
+ const identity=cloudIdentity,note=$('groqDirectDisclosure'),warning=$('groqDirectReplace');
+ if(e?.isTrusted!==true||!identity||identity.isCurrent()!==true||!visible(note)||!visible(start)||start.textContent.trim()!==directLabel||!start.getAttribute('aria-describedby')?.split(' ').includes('groqDirectDisclosure')||replacing&&(!visible(warning)||!start.getAttribute('aria-describedby')?.split(' ').includes('groqDirectReplace')))return null;
+ return identity;
+}
 // Explicit caller restoration belongs after busy state is released. Never
 // steal focus when the user already moved to another visible enabled control.
 function focusIfLost(target){
@@ -134,7 +152,7 @@ function clearProgress(){clearCloudPreview();if(progressTimer)clearInterval(prog
 function startProgress(){clearProgress();progressStarted=performance.now();$('progressMeter').hidden=false;progressTimer=setInterval(paintElapsed,1000)}
 function setProgress(frac,complete=false){if(!Number.isFinite(frac)&&!complete)return;if(Number.isFinite(frac)&&frac>=1)allAudioAcknowledged=true;const value=complete?100:Math.max(currentPct,Math.min(99,Math.max(0,Math.floor(frac*100+1e-9))));currentPct=value;$('bar').max=100;$('bar').value=value;$('progressPercent').textContent=value+'%'}
 function stopProgress(){paintElapsed();if(progressTimer)clearInterval(progressTimer);progressTimer=null}
-const active=b=>{busy=b;historyUI?.setBusy(b);const ha=$('historyAudioFile');if(ha)ha.disabled=b;start.disabled=!file||b;fileInput.disabled=b;model.disabled=b;if(engine)engine.disabled=b;mf.disabled=b;$('clearModel').disabled=b;$('language').disabled=b;cancel.hidden=!b;$('stopHere').hidden=!b;if(!b){stopProgress();clearCloudPreview()}refreshAbandon()};
+const active=b=>{busy=b;historyUI?.setBusy(b);const ha=$('historyAudioFile');if(ha)ha.disabled=b;start.disabled=!file||b;fileInput.disabled=b;model.disabled=b;if(engine)engine.disabled=b;mf.disabled=b;$('clearModel').disabled=b;$('language').disabled=b;cancel.hidden=!b;$('stopHere').hidden=!b;if(!b){stopProgress();clearCloudPreview()}refreshAbandon();syncGroqDirectNote()};
 
 function waitHistory(){return historyWrites.catch(()=>{})}
 function historyNotice(failed,reason=''){const box=$('historySaveError');if(!box)return;box.hidden=!failed;const text=box.querySelector('span'),retry=$('historyRetry');if(text)text.textContent=reason==='stale-history'?'Bản lưu đã được cập nhật ở tab khác. Mở lại lịch sử hoặc xuất TXT.':'Chưa lưu được lịch sử. Xuất TXT hoặc thử lại.';if(retry)retry.hidden=reason==='stale-history';}
@@ -152,8 +170,8 @@ function persistHistory(){
    const ok=h.saved?await updateRecord(rec):h.once?await createRecordOnce(rec):await createRecord(rec);
    if(!ok){h.deleted=true;if(historyRecord===h){historyRecord=null;historyNotice(false)}return}
    h.saved=true;
-   if(historyRecord===h&&historySerial===serial&&!historyTimer){edited=false;unsavedPartial=false;historyNotice(false)}
-  }catch(e){if(historyRecord===h&&historySerial===serial){edited=true;historyNotice(true,e?.message)}}
+   if(historyRecord===h&&historySerial===serial&&!historyTimer){edited=false;unsavedPartial=false;historyNotice(false);syncGroqDirectNote()}
+  }catch(e){if(historyRecord===h&&historySerial===serial){edited=true;historyNotice(true,e?.message);syncGroqDirectNote()}}
  });
 }
 // One immutable creation ID for each acknowledged checkpoint of a Groq
@@ -274,12 +292,13 @@ function addResults(out,url,name,duration){
  if(out.wordTiming==='whisper-dtw'&&!segments.some(s=>s.words?.length))$('syncKind').textContent=timed?'Chưa có mốc từ · mốc đoạn ước lượng':'Thiếu mốc từ tin cậy · chỉ TXT';
  edited=false;$('results').hidden=false;buttons();$('resultTitle').focus();
 }
-function buttons(){const valid=segments.some(s=>s.text.trim());$('txt').disabled=!valid;$('srt').disabled=!valid||!timed}
+function buttons(){const valid=segments.some(s=>s.text.trim());$('txt').disabled=!valid;$('srt').disabled=!valid||!timed;syncGroqDirectNote()}
 function save(ext){const nonempty=segments.filter(s=>s.text.trim());if(!nonempty.length||(ext==='srt'&&!timed))return;
  const toSrt=t=>clock(t).replace('.',',');const body=ext==='txt'?nonempty.map(s=>s.text.trim()).join('\n'):nonempty.map((s,i)=>String(i+1)+'\n'+toSrt(s.start)+' --> '+toSrt(s.end)+'\n'+s.text.trim().replace(/\r/g,'').replace(/\n\s*\n/g,'\n')).join('\n\n');
- const url=URL.createObjectURL(new Blob([body+'\n'],{type:'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=(resultName.replace(/\.[^.]*$/,'')||'ban-chep')+(partial?'-mot-phan':'')+'.'+ext;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);edited=false;unsavedPartial=false;}
+ const url=URL.createObjectURL(new Blob([body+'\n'],{type:'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=(resultName.replace(/\.[^.]*$/,'')||'ban-chep')+(partial?'-mot-phan':'')+'.'+ext;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);edited=false;unsavedPartial=false;syncGroqDirectNote();}
 $('txt').onclick=()=>save('txt');$('srt').onclick=()=>save('srt');
 function cloudPartialReason(reason){
+ if(['queue-ledger-capacity','ledger-capacity'].includes(reason))return 'Kho lưu trữ máy chủ cần bảo trì. Đã giữ phần lời đã nhận.';
  if(['segment-only','missing-words','invalid-words','unanchored-text'].includes(reason))return 'Đã giữ bản nháp. Một số mốc cần đối chiếu.';
  if(['seam-review','part-seam-review','overlap','part-overlap'].includes(reason))return 'Đã giữ bản nháp. Cần nghe lại các đoạn chưa khớp.';
  if(['empty-window','no-words','no-speech'].includes(reason))return 'Có đoạn chưa rõ lời. Hãy nghe đối chiếu.';
@@ -296,12 +315,12 @@ function cloudPartialReason(reason){
  return 'Chưa hoàn tất. Đã giữ bản nháp; không tự gửi lại.';
 }
 const errors={durationLong:'Tệp vượt quá 60 phút. Hãy chia tệp dài hơn trước khi chép.',empty:'Không nhận được lời nói. Thử đoạn có tiếng nói rõ hơn hoặc chọn ngôn ngữ cụ thể.',duration:'Thời lượng giải mã không khớp thông tin tệp. Hãy xuất lại tệp âm thanh rồi thử lại.',metadata:'Không đọc được thời lượng. Hãy lưu một bản WAV hoặc MP3 rồi thử lại.',decode:'Trình duyệt không giải mã được âm thanh này. Hãy thử WAV hoặc MP3.',silent:'Không phát hiện tín hiệu âm thanh trong tệp.'};
-start.onclick=async()=>{
- if(!file||busy)return;if(groqModel(model.value)&&!cloudAllowed){hideCloud();return}const replacing=edited||unsavedPartial;if(replacing&&!groqModel(model.value)&&!confirm('Khi tệp mới có phần chữ đầu tiên, bản hiện tại sẽ bị thay ngay, kể cả nếu bạn hủy sau đó. Đã tải phần muốn giữ?'))return;
+start.onclick=async e=>{
+ if(!file||busy)return;if(groqModel(model.value)&&!cloudAllowed){hideCloud();return}const replacing=edited||unsavedPartial;const clickIdentity=groqModel(model.value)?directStartReady(e,replacing):null;if(groqModel(model.value)&&!clickIdentity){syncGroqDirectNote();if(!cloudIdentity||cloudIdentity.isCurrent()!==true)hideCloud();return;}if(replacing&&!groqModel(model.value)&&!confirm('Khi tệp mới có phần chữ đầu tiên, bản hiện tại sẽ bị thay ngay, kể cả nếu bạn hủy sau đó. Đã tải phần muốn giữ?'))return;
  if(restoreAbort){restoreAbort.abort();restoreAbort=null;restoreSerial++;const st=$('historyAudioStatus');if(st)st.textContent=''}
  renderGaps([],false);liveDraft=null;
- const id=++run,chosen=file,lang=$('language').value,chosenModel=model.value,selectedRevision=selectionRevision,modeAtStart=cloudMode,chosenEngine=engineFor(model.value), url=URL.createObjectURL(chosen),invoker=start;let keep=false,consentShown=false;pendingURL=url;showEngine('');
- const finish=()=>{if(pendingURL===url)pendingURL='';if(!keep)URL.revokeObjectURL(url);if(id===run){if(!keep&&resultGaps.length)renderGaps(resultGaps,!!resultURL);if(liveDraft?.run===id)liveDraft=null;cleanupWorker();active(false);if(consentShown&&!keep)restoreCallerAfterEnabled(invoker,()=>id===run&&!busy&&!keep)}};
+ const id=++run,chosen=file,lang=$('language').value,chosenModel=model.value,selectedRevision=selectionRevision,modeAtStart=cloudMode,chosenEngine=engineFor(model.value), url=URL.createObjectURL(chosen),invoker=start;let keep=false,consentShown=false,directConsumed=false;pendingURL=url;showEngine('');
+ const finish=()=>{if(pendingURL===url)pendingURL='';if(!keep)URL.revokeObjectURL(url);if(id===run){if(!keep&&resultGaps.length)renderGaps(resultGaps,!!resultURL);if(liveDraft?.run===id)liveDraft=null;cleanupWorker();active(false);if((consentShown||cloudAttempt)&&!keep)restoreCallerAfterEnabled(invoker,()=>id===run&&!busy&&!keep)}};
  active(true);startProgress();cloudAttempt=groqModel(chosenModel);cloudSnapshot=null;cloudMayHaveSent=false;say('Đang đọc âm thanh trên thiết bị…');
  if(cloudAttempt){
   const ctl=new AbortController();longAbort=ctl;
@@ -320,17 +339,21 @@ start.onclick=async()=>{
    let duration;try{duration=await durationOf(url)}catch{duration=null}
    if(id!==run)return;
    // No selected-file POST before affirmative consent. Runner rechecks same UID/eligibility after dialog.
-   const stillCurrent=()=>id===run&&busy&&selectionRevision===selectedRevision&&file===chosen&&model.value===chosenModel&&$('language').value===lang&&cloudAllowed&&cloudMode===modeAtStart;
+   const stillCurrent=()=>id===run&&busy&&selectionRevision===selectedRevision&&file===chosen&&model.value===chosenModel&&$('language').value===lang&&cloudAllowed&&cloudMode===modeAtStart&&cloudIdentity===clickIdentity&&clickIdentity?.isCurrent?.()===true;
    if(!stillCurrent())return;
-   say('Đang chuẩn bị âm thanh trên máy. Chỉ gửi sau khi bạn đồng ý.');
+   say('Đang chuẩn bị âm thanh.');
    cloudQueueAttempt=cloudMode==='signed-in-queue-all-parallel-available';
    if(!cloudQueueAttempt)throw Error('queue-preference-update');
    let mod;try{mod=await import('./groq-queue-client.js')}catch{throw Error('queue-preference-update')}
    if(!validIndependentQueue(mod))throw Error('queue-preference-update');
    const runner=mod.runQueueGroq;
    if(id!==run)return;
-   const result=await runner({file:chosen,duration,chosenModel,lang,resumeId:null,signal:ctl.signal,expectedCloudMode:modeAtStart,stillCurrent,onRunIdentity:qid=>{if(stillCurrent()&&typeof qid==='string'&&/^[a-f0-9]{64}$/.test(qid))lastQueueRun={id:qid,uiRun:id,file:chosen,revision:selectedRevision,model:chosenModel,lang,mode:modeAtStart}},requestConsent:async d=>{consentShown=true;const yes=await requestGroqConsent(d,{signal:ctl.signal,valid:stillCurrent,replacing,invoker,deferFocus:true});
-    if(yes&&stillCurrent())focusIfLost($('stopHere'));return yes},onPhase:text=>{if(id===run)say(text)},onShortFallback:()=>{if(id===run)cloudQueueAttempt=false},onAttempt:()=>{if(id===run)cloudMayHaveSent=true},onPartial:known=>{if(id===run){cloudSnapshot={show:()=>showCloudResult(known,'cancelled'),count:known.knownChunks,total:known.totalChunks};if(['signed-in-queue-parallel-available','signed-in-queue-all-parallel-available'].includes(modeAtStart)&&cloudQueueAttempt)renderCloudPreview(known)}},progress:(text,f)=>{if(id!==run)return;say(text);setProgress(f);}});
+   const result=await runner({file:chosen,duration,chosenModel,lang,resumeId:null,signal:ctl.signal,expectedCloudMode:modeAtStart,stillCurrent,onRunIdentity:qid=>{if(stillCurrent()&&typeof qid==='string'&&/^[a-f0-9]{64}$/.test(qid))lastQueueRun={id:qid,uiRun:id,file:chosen,revision:selectedRevision,model:chosenModel,lang,mode:modeAtStart}},requestConsent:async d=>{
+    // The trusted, provider-named primary action already disclosed the
+    // destination and storage before local preparation. Consume it once,
+    // only for this exact NEW file/model scope, never a resumed/old run.
+    if(directConsumed||ctl.signal.aborted||!stillCurrent()||(!replacing&&(edited||unsavedPartial))||d?.kind!=='transcribe'||d.fileName!==chosen.name||d.model!==chosenModel||d.newRun!==true||d.queue!==true||d.resume||d.restart||!Number.isFinite(d.duration)||d.duration<=0||!Number.isSafeInteger(d.parts)||d.parts<1||d.parts>3||!Number.isSafeInteger(d.requests)||d.requests<1||!Number.isSafeInteger(d.billed)||d.billed<1)return false;
+    directConsumed=true;consentShown=true;focusIfLost($('stopHere'));return true},onPhase:text=>{if(id===run)say(text)},onShortFallback:()=>{if(id===run)cloudQueueAttempt=false},onAttempt:()=>{if(id===run)cloudMayHaveSent=true},onPartial:known=>{if(id===run){cloudSnapshot={show:()=>showCloudResult(known,'cancelled'),count:known.knownChunks,total:known.totalChunks};if(['signed-in-queue-parallel-available','signed-in-queue-all-parallel-available'].includes(modeAtStart)&&cloudQueueAttempt)renderCloudPreview(known)}},progress:(text,f)=>{if(id!==run)return;say(text);setProgress(f);}});
    if(id!==run)return;
    showCloudResult(result);
    if(lastQueueRun?.uiRun===id&&(!partial||result.knownChunks===result.totalChunks))lastQueueRun=null;
@@ -339,6 +362,7 @@ start.onclick=async()=>{
   }catch(e){
    if(id===run){
     const msg={
+     'queue-ledger-capacity':'Kho lưu trữ máy chủ cần bảo trì. Đã dừng chép.',
      'queue-decode':'Không đọc được tệp; chưa gửi âm thanh.',
      'queue-abandoned':'Lượt cũ đã bỏ. Xác nhận chép lại để tạo lượt mới.',
      'queue-parked-key-busy':'Khóa API đang dùng cho lượt khác. Có thể bỏ lượt đã dừng sau.',

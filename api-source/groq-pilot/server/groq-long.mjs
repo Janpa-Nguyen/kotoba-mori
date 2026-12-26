@@ -17,7 +17,8 @@ export const REBIND_V260=Object.freeze({previousDeployment:'__PRIVATE_RELEASE_PI
 export const REBIND_V261=Object.freeze({previousDeployment:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkOriginDeployment:'__PRIVATE_RELEASE_PIN_REQUIRED__',previousBinding:'__PRIVATE_RELEASE_PIN_REQUIRED__',previousSeal:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkBinding:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkDigest:'__PRIVATE_RELEASE_PIN_REQUIRED__'});
 // Exact nonsecret V262 incumbent; same policy, existing ledger only.
 export const REBIND_V263=Object.freeze({previousDeployment:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkOriginDeployment:'__PRIVATE_RELEASE_PIN_REQUIRED__',previousBinding:'__PRIVATE_RELEASE_PIN_REQUIRED__',previousSeal:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkBinding:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkDigest:'__PRIVATE_RELEASE_PIN_REQUIRED__'});
-const parkedEpoch=e=>e===20||e===22||e===24||e===26;
+export const REBIND_V264=Object.freeze({"previousDeployment":"__PRIVATE_RELEASE_PIN_REQUIRED__","benchmarkOriginDeployment":"__PRIVATE_RELEASE_PIN_REQUIRED__","previousBinding":"__PRIVATE_RELEASE_PIN_REQUIRED__","previousSeal":"__PRIVATE_RELEASE_PIN_REQUIRED__","benchmarkBinding":"__PRIVATE_RELEASE_PIN_REQUIRED__","benchmarkDigest":"__PRIVATE_RELEASE_PIN_REQUIRED__"});
+const parkedEpoch=e=>e===20||e===22||e===24||e===26||e===28;
 // Fixed application-local scope, NOT a fabricated provider organization ID.
 // One durable shared quota ledger for every approved same-project key and model.
 export const configBinding=({authProject,database,ownerUid,origin,keys,wif,admission='owner-only',benchmarkAuthorization=null})=>{
@@ -54,7 +55,7 @@ const successor=(base,prior)=>sha(JSON.stringify(['restart-v1',base,prior]));
 // Only a fresh, explicitly selected run gets a distinct signature; exact
 // source remains available for signed recovery, quota and per-index dedup.
 const independentSignature=(base,id)=>sha(JSON.stringify(['independent-run-v1',base,id]));
-const independentEpoch=e=>e===26;
+const independentEpoch=e=>e===26||e===28;
 const runUUID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const P_LIMIT=4,slotOutcomes=['pending','complete','cancelled','429','401','spend','unknown'];
 const rank={cancelled:1,'429':2,'401':3,spend:4,unknown:5};
@@ -62,6 +63,79 @@ const parallelPending=j=>j.parallel.slots.filter(x=>x.state==='pending').map(x=>
 const parallelComplete=j=>j.parallel.slots.filter(x=>x.state==='complete').map(x=>x.index).sort((a,b)=>a-b);
 const prefixOf=indices=>{const xs=new Set(indices);let n=0;while(xs.has(n))n++;return n};
 const resumable=j=>j?.state==='active'||j?.state==='parked';
+// Future E28 runtime only. Existing V263/E26 states and all old migrations
+// keep their original single-dispatch semantics until separately rebound.
+// The scalar active field remains a deterministic summary/fence; ownership
+// is derived from the exact validated active jobs and unique key leases.
+const multiJobs=s=>s?.version===11&&s.config?.epoch===28;
+const activeRows=s=>Object.values(s.jobs||{}).filter(j=>j?.state==='active');
+const activeAnchor=s=>activeRows(s).map(j=>j.id).sort()[0]??null;
+const currentActive=(s,j)=>j?.state==='active'&&(multiJobs(s)||s.active===j.id);
+const keyBusy=(s,j)=>multiJobs(s)?activeRows(s).some(x=>x.id!==j.id&&x.key===j.key):!!(s.active&&s.active!==j.id&&s.jobs[s.active]?.key===j.key);
+const turnBusy=(s,j)=>multiJobs(s)?keyBusy(s,j):!!(s.active&&s.active!==j.id);
+const claimActive=(s,j)=>{s.active=multiJobs(s)?activeAnchor(s):j.id};
+const releaseActive=s=>{s.active=multiJobs(s)?activeAnchor(s):null};
+// Whole reservations of jobs actually holding a dispatch lease remain
+// counted until the job settles. Otherwise an expired open reservation
+// could appear as free headroom while another run spends it, then be
+// reanchored by the first job's later settlement.
+const heldActive=(s,r)=>multiJobs(s)&&typeof r.id==='string'&&s.jobs[r.id]?.state==='active';
+const pendingGrants=s=>activeRows(s).reduce((n,j)=>n+(j.parallel?parallelPending(j).length:Number(j.inFlight!==null)),0);
+// Previous full-job reservations included the entire planned RPD because
+// there was only one active job. Retain that guarantee without overpromising
+// future request slots to multiple ordinary jobs; funded waves reserve only
+// their actually admitted indices.
+const futureFullRequests=s=>multiJobs(s)?activeRows(s).filter(j=>!j.funded).reduce((n,j)=>n+planSamples(j.samples).chunks.length-j.attempts.length,0):0;
+
+// Structural quota is the existing one-document history limit, NOT a
+// provider quota or a new per-user limit. Commit maximum future records
+// for every open job before admission. The actual ledger is never padded.
+// Existing JSON guard 750000B; Firestore Standard document max 1MiB.
+// Conservative documented UTF8/int/map/array sizes + field overhead:
+// https://firebase.google.com/docs/firestore/storage-size
+// https://firebase.google.com/docs/firestore/quotas
+const STRUCT_REQ_MAX=3360,STRUCT_JSON_MAX=750000,STRUCT_FIRESTORE_MAX=1048576,MAXNUM=Number.MAX_SAFE_INTEGER,MAXHASH='f'.repeat(64);
+const firestoreSizeUpper=(v,depth=0)=>{
+ if(depth>20)throw Error('structure-depth');
+ if(v===null||typeof v==='boolean')return 1;
+ if(typeof v==='number'&&Number.isFinite(v))return 8;
+ if(typeof v==='string')return Buffer.byteLength(v)+1;
+ if(Array.isArray(v))return 16+v.reduce((n,x)=>n+firestoreSizeUpper(x,depth+1),0);
+ if(object(v)&&(Object.getPrototypeOf(v)===Object.prototype||Object.getPrototypeOf(v)===null))return 48+Object.entries(v).reduce((n,[k,x])=>n+Buffer.byteLength(k)+1+firestoreSizeUpper(x,depth+1),0);
+ throw Error('unsupported-structure');
+};
+export function structuralCapacity(s){
+ try{
+  if(!object(s)||!object(s.jobs)||!object(s.keys)||!Array.isArray(s.requests)||!Array.isArray(s.reservations)||Object.keys(s.jobs).length>120||s.requests.length>STRUCT_REQ_MAX||s.reservations.length>120)return null;
+  const p=structuredClone(s),opens=Object.values(p.jobs).filter(resumable);
+  const plans=opens.map(j=>{const count=planSamples(j.samples).chunks.length;if(!Array.isArray(j.attempts)||j.attempts.length>count)throw Error('structure-plan');return {j,count}});
+  const future=plans.reduce((n,{j,count})=>n+count-j.attempts.length,0);
+  if(p.requests.length+future>STRUCT_REQ_MAX)return {ok:false,requests:p.requests.length+future,jsonBytes:null,firestoreUpperBytes:null,reservationRows:p.reservations.length};
+  for(const {j,count} of plans){
+   // Keep hashes + overlaps, all immutable/extra fields. These maxima cover
+   // pending and terminal slots/status/retry fields before hashes are removed.
+   j.attempts=Array(count).fill(MAXNUM);j.state='cancelled';j.next=count;j.inFlight=MAXNUM;j.prevOverlap=MAXHASH;j.closedAt=MAXNUM;j.cancel=false;
+   if(j.parallel){
+    if(!Array.isArray(j.parallel.slots)||j.parallel.slots.length>count)return null;
+    const worst={index:count-1,at:MAXNUM,state:'cancelled',settledAt:MAXNUM,retryUntil:MAXNUM};
+    j.parallel.slots=[...j.parallel.slots.map(x=>({...x,...worst})),...Array.from({length:count-j.parallel.slots.length},()=>({...worst}))];
+    j.parallel.closing='cancelled';
+   }
+   if(j.funded)j.funded={...j.funded,at:MAXNUM,parkedClosed:true};
+   let row=p.reservations.find(x=>x.id===j.id);
+   if(!row){row={id:j.id,uid:j.uid,at:MAXNUM,seconds:j.billed,micros:j.micros};p.reservations.push(row)}
+   else Object.assign(row,{at:MAXNUM,seconds:Math.max(row.seconds,j.billed),micros:Math.max(row.micros,j.micros)});
+   p.keys[j.key]=MAXNUM;
+  }
+  p.requests.push(...Array(future).fill(MAXNUM));
+  for(const k of Object.keys(p.keys))p.keys[k]=MAXNUM;
+  if(opens.length)p.active=MAXHASH;
+  p.clock=MAXNUM;p.blockUntil=MAXNUM;p.hold=false;
+  const jsonBytes=Buffer.byteLength(JSON.stringify(p)),firestoreUpperBytes=firestoreSizeUpper(p)+16+Buffer.byteLength('km_private_cloud_asr_ledger')+1+Buffer.byteLength(LOCAL_LEDGER_ID)+1;
+  return {ok:p.requests.length<=STRUCT_REQ_MAX&&p.reservations.length<=120&&jsonBytes<=STRUCT_JSON_MAX&&firestoreUpperBytes<=STRUCT_FIRESTORE_MAX,requests:p.requests.length,jsonBytes,firestoreUpperBytes,reservationRows:p.reservations.length};
+ }catch{return null}
+}
+
 const restartable=j=>j&&['processed','cancelled'].includes(j.state)&&j.inFlight===null&&
  (j.parallel?Array.isArray(j.parallel.slots)&&j.parallel.slots.every(x=>['complete','cancelled'].includes(x.state)):j.attempts.length===j.next);
 function validParallel(s,j,plan){
@@ -106,7 +180,7 @@ function valid(s,now){
   if(!r||typeof r.id!=='string'||!hex.test(r.id)||seen.has(r.id)||!(s.jobs[r.id]||b?.id===r.id)||!int(r.at,0,s.clock)||!int(r.seconds,10,1600)||!int(r.micros,1,1000000)||typeof r.uid!=='string')return false;
   seen.add(r.id);
  }
- let activeCount=0,parkedCount=0,fundedOpen=0,parkedNoRow=0;const admitted=b?b.slots.map(x=>x.at):[],cooldowns={};
+ let activeCount=0,parkedCount=0,fundedOpen=0,parkedNoRow=0;const admitted=b?b.slots.map(x=>x.at):[],cooldowns={},activeKeys=new Set(),activeIds=[];
  if(b?.state!=='active'&&b)cooldowns[b.key]=nextHourBoundary(b.closedAt);
  for(const [id,j] of Object.entries(s.jobs)){
   if(!object(j)||!hex.test(id)||j.id!==id||typeof j.signature!=='string'||!hex.test(j.signature)||s.signatures[j.signature]!==id||
@@ -127,8 +201,9 @@ function valid(s,now){
   // exact set of admitted indices (including failed/unknown attempts), not
   // a quote of future chunks. No reservation exists before the first grant.
   const funded=j.funded,open=resumable(j),parked=j.state==='parked';
+  if(j.scheduler!==undefined&&(j.scheduler!=='multi-slot-v1'||j.epoch!==28||s.version!==11||!funded||!parallel))return false;
   if(funded!==undefined){
-   if(s.version!==11||!parkedEpoch(j.epoch)||open&&(j.epoch!==s.config.epoch||j.configDigest!==s.policySeal||!s.config.enabled)||!parallel||plan.chunks.length<2||!sameFields(funded,open?['at']:funded.parkedClosed===true?['at','parkedClosed']:['at'])||
+   if(s.version!==11||!parkedEpoch(j.epoch)||open&&(j.epoch!==s.config.epoch||j.configDigest!==s.policySeal||!s.config.enabled)||!parallel||plan.chunks.length<2&&j.scheduler!=='multi-slot-v1'||!sameFields(funded,open?['at']:funded.parkedClosed===true?['at','parkedClosed']:['at'])||
     !int(funded.at,j.at,open?s.clock:j.closedAt)||j.attempts.some(t=>t>funded.at)||
     (funded.parkedClosed===true&&(open||j.state!=='cancelled'||j.parallel.slots.some(x=>x.state!=='complete')||j.parallel.slots.some(x=>x.settledAt>funded.at))))return false;
    if(open){fundedOpen++;if(parked){parkedCount++;if(!j.attempts.length)parkedNoRow++;if(s.active===id||parallelPending(j).length||j.parallel.closing||j.cancel||j.parallel.slots.some(x=>x.state!=='complete'||x.settledAt>funded.at))return false}
@@ -136,7 +211,7 @@ function valid(s,now){
   }else if(parked)return false;
   const expectedCharge=funded?slotCharge(plan,j.model,j.parallel.slots.map(x=>x.index)):{seconds:j.billed,micros:j.micros};
   if(open){
-   if(!parked){activeCount++;if(s.active!==id)return false;}
+   if(!parked){activeCount++;if(multiJobs(s)){if(activeKeys.has(j.key))return false;activeKeys.add(j.key);activeIds.push(id)}else if(s.active!==id)return false;}
    if(j.next>=plan.chunks.length||j.closedAt!==undefined||!parallel&&j.attempts.length!==j.next+(j.inFlight!==null?1:0)||
     !Array.isArray(j.hashes)||j.hashes.length!==plan.chunks.length||j.hashes.some(h=>typeof h!=='string'||!hex.test(h))||
     sourceSignature(j)!==sha(JSON.stringify([j.uid,j.model,j.lang,j.samples,j.hashes]))||
@@ -162,7 +237,8 @@ function valid(s,now){
  admitted.sort((a,b)=>a-b);if(admitted.length!==s.requests.length||admitted.some((t,i)=>t!==s.requests[i]))return false;
  // Cooldown is derived from terminal history, never an independently editable slot quota.
  if(Object.keys(cooldowns).length!==Object.keys(s.keys).length||Object.entries(cooldowns).some(([id,t])=>s.keys[id]!==t))return false;
- return parkedCount<=1&&fundedOpen<=1&&s.reservations.length+parkedNoRow<=120&&(s.active===null&&activeCount===0||typeof s.active==='string'&&activeCount===1)&&(!(b?.state==='active')||s.active===null&&parkedCount===0);
+ const leaseOK=multiJobs(s)?activeCount<=4&&pendingGrants(s)<=P_LIMIT&&s.active===(activeIds.sort()[0]??null):parkedCount<=1&&fundedOpen<=1&&(s.active===null&&activeCount===0||typeof s.active==='string'&&activeCount===1);
+ return leaseOK&&s.reservations.length+parkedNoRow<=120&&(!(b?.state==='active')||s.active===null&&parkedCount===0)&&(!multiJobs(s)||structuralCapacity(s)?.ok===true);
 }
 // Canonical ledger digest only for owner-admin migration. Never return the
 // actual ledger fields (UIDs, key slots, signatures, requests or reservations).
@@ -228,8 +304,8 @@ function authoritative(s,expected,now){
  return null;
 }
 function within(s,p,now,uid,extraSec=0,extraCost=0){
- const recent=s.reservations.filter(r=>r.at>now-MONTH);
- const used=(ms,owner)=>recent.filter(r=>r.at>now-ms&&(!owner||r.uid===owner)).reduce((sum,r)=>sum+r.seconds,0);
+ const recent=s.reservations.filter(r=>heldActive(s,r)||r.at>now-MONTH);
+ const used=(ms,owner)=>recent.filter(r=>(heldActive(s,r)||r.at>now-ms)&&(!owner||r.uid===owner)).reduce((sum,r)=>sum+r.seconds,0);
  return used(HOUR)+extraSec<=p.orgHour&&used(DAY)+extraSec<=p.orgDay&&used(HOUR,uid)+extraSec<=p.userHour&&used(DAY,uid)+extraSec<=p.userDay&&recent.reduce((sum,r)=>sum+r.micros,0)+extraCost<=p.orgMonthMicros;
 }
 // Exact lower bound from this application's OWN rolling ledger. Provider may
@@ -238,8 +314,10 @@ export function budgetReadyAt(s,p,now,uid,seconds,micros,requestCount){
  const bounds=[];
  function window(rows,span,cap,extra,weight){
   if(extra>cap)return false;
-  const keep=rows.filter(x=>x.at>now-span).sort((a,b)=>a.at-b.at);
-  let used=keep.reduce((n,x)=>n+weight(x),0);
+  const fixed=rows.filter(x=>heldActive(s,x)).reduce((n,x)=>n+weight(x),0);
+  if(fixed+extra>cap)return false;
+  const keep=rows.filter(x=>!heldActive(s,x)&&x.at>now-span).sort((a,b)=>a.at-b.at);
+  let used=fixed+keep.reduce((n,x)=>n+weight(x),0);
   if(used+extra<=cap){bounds.push(now);return true}
   for(const x of keep){used-=weight(x);if(used+extra<=cap){bounds.push(x.at+span);return true}}
   return false;
@@ -248,7 +326,7 @@ export function budgetReadyAt(s,p,now,uid,seconds,micros,requestCount){
  if(!window(all,HOUR,p.orgHour,seconds,size)||!window(all,DAY,p.orgDay,seconds,size)||
  !window(own,HOUR,p.userHour,seconds,size)||!window(own,DAY,p.userDay,seconds,size)||
  !window(all,MONTH,p.orgMonthMicros,micros,x=>x.micros)||
- !window(s.requests.map(at=>({at})),DAY,p.orgRpd,requestCount,()=>1))return null;
+ !window(s.requests.map(at=>({at})),DAY,p.orgRpd,requestCount+futureFullRequests(s),()=>1))return null;
  return Math.max(...bounds);
 }
 // Exact charge of every admitted index, using existing overlap, minimum
@@ -256,11 +334,14 @@ export function budgetReadyAt(s,p,now,uid,seconds,micros,requestCount){
 function slotCharge(plan,model,indices){
  return indices.reduce((a,i)=>{const c=plan.chunks[i];return {seconds:a.seconds+c.billed,micros:a.micros+Math.ceil(c.billed*MODELS[model]/3600)}},{seconds:0,micros:0});
 }
-function slotQuote(s,p,now,uid,model,plan,known,next,limit,excludeId=null){
+function capacityRecheck(s,p,seconds,micros){
+ return multiJobs(s)&&s.reservations.some(r=>heldActive(s,r))&&seconds<=Math.min(p.orgHour,p.orgDay,p.userHour,p.userDay)&&micros<=p.orgMonthMicros?5:null;
+}
+function slotQuote(s,p,now,uid,model,plan,known,next,limit,excludeId=null,dispatchLimit=limit){
  const other=excludeId?{...s,reservations:s.reservations.filter(r=>r.id!==excludeId)}:s;
- const dayCount=s.requests.filter(t=>t>now-DAY).length,eligible=[],window=[];
+ const dayCount=s.requests.filter(t=>t>now-DAY).length+futureFullRequests(s),eligible=[],window=[];
  for(let i=next;i<Math.min(plan.chunks.length,next+limit);i++)if(!known.includes(i))window.push(i);
- for(const i of window){const debt=slotCharge(plan,model,[...known,...eligible,i]);
+ for(const i of window){if(eligible.length>=dispatchLimit)break;const debt=slotCharge(plan,model,[...known,...eligible,i]);
   if(dayCount+eligible.length+1>p.orgRpd||!within(other,p,now,uid,debt.seconds,debt.micros))break;
   eligible.push(i);
  }
@@ -268,14 +349,17 @@ function slotQuote(s,p,now,uid,model,plan,known,next,limit,excludeId=null){
  const first=window[0];if(first===undefined)return {fundedCount:known.length,eligible:[],retryAfter:null,waitKind:'review'};
  const debt=slotCharge(plan,model,[...known,first]);
  const at=budgetReadyAt(other,p,now,uid,debt.seconds,debt.micros,1);
- return {fundedCount:known.length,eligible:[],retryAfter:at===null?null:wait(at,now),waitKind:at===null?'review':'budget'};
+ const recheck=at===null?capacityRecheck(other,p,debt.seconds,debt.micros):wait(at,now);
+ return {fundedCount:known.length,eligible:[],retryAfter:recheck,waitKind:recheck===null?'review':'budget'};
 }
 function fundedView(s,j,now){
  const known=j.parallel.slots.map(x=>x.index);
  if(s.hold||j.cancel||j.parallel.closing||s.blockUntil>now)return {fundedCount:known.length,eligible:[],retryAfter:null,waitKind:'review'};
- if(s.active&&s.active!==j.id)return {fundedCount:known.length,eligible:[],retryAfter:5,waitKind:'turn'};
+ if(turnBusy(s,j))return {fundedCount:known.length,eligible:[],retryAfter:5,waitKind:'turn'};
+ if(multiJobs(s)&&pendingGrants(s)>=P_LIMIT)return {fundedCount:known.length,eligible:[],retryAfter:1,waitKind:'turn'};
  if(j.state==='parked'&&(s.keys[j.key]||0)>now)return {fundedCount:known.length,eligible:[],retryAfter:wait(s.keys[j.key],now),waitKind:'key'};
- return slotQuote(s,s.config.policy,now,j.uid,j.model,planSamples(j.samples),known,j.next,j.parallel.limit,j.id);
+ const limit=multiJobs(s)?Math.min(j.parallel.limit,P_LIMIT-pendingGrants(s)):j.parallel.limit;
+ return slotQuote(s,s.config.policy,now,j.uid,j.model,planSamples(j.samples),known,j.next,j.parallel.limit,j.id,limit);
 }
 function wait(t,now){return Math.max(1,Math.ceil((t-now)/1000))}
 const result=(status,code,more={})=>({status,body:{code,...more}});
@@ -283,13 +367,14 @@ const unavailable=()=>result(503,'pilot-unavailable');
 function terminal(s,j,out,now,retry=0){
  const parked=j.state==='parked',reservation=s.reservations.find(r=>r.id===j.id);
  if(parked){
-  if(!j.funded||out!=='cancelled'||parallelPending(j).length||s.active===j.id||s.active&&s.jobs[s.active]?.key===j.key)throw Error('park-close-unsafe');
+  if(!j.funded||out!=='cancelled'||parallelPending(j).length||s.active===j.id||keyBusy(s,j))throw Error('park-close-unsafe');
   if(j.attempts.length?!reservation:reservation!==undefined)throw Error('missing-reservation');
   // No new dispatch: keep original debt timestamp. Reanchoring here could
   // exceed headroom already used by another job. No debt is deleted/refunded.
   j.funded={...j.funded,parkedClosed:true};
- }else{if(s.active!==j.id||!reservation)throw Error('missing-reservation');reservation.at=now;s.active=null;}
+ }else{if(!currentActive(s,j)||!reservation)throw Error('missing-reservation');reservation.at=now;}
  j.state=out;j.closedAt=now;j.inFlight=null;delete j.hashes;delete j.prevOverlap;if(j.parallel)delete j.parallel.overlaps;
+ if(!parked)releaseActive(s);
  if(!parked||j.attempts.length)s.keys[j.key]=Math.max(s.keys[j.key]||0,nextHourBoundary(now));s.clock=now;
  if(out==='unknown'||out==='401'||out==='spend')s.hold=true;
  if(out==='429')s.blockUntil=Math.max(s.blockUntil,now+retry*1000);
@@ -307,16 +392,18 @@ function start(s,r,config,keys,now){
  if(s.hold)return result(429,'review-required');
  // Known idle expiration only; never resolve possibly sent work here.
  retireKnownBenchmark(s,s.benchmark,now);
- if(s.active||s.benchmark?.state==='active')return result(429,'job-active');
+ if(!multiJobs(s)&&s.active||s.benchmark?.state==='active')return result(429,'job-active');
  if(s.blockUntil>now)return result(429,'quota-wait',{retryAfter:wait(s.blockUntil,now)});
  if(Object.keys(s.jobs).length>=120||[10,11].includes(s.version)&&(s.reservations.filter(r=>r.at>now-MONTH).length>=120||s.requests.length+planSamples(r.samples).chunks.length>3360||Buffer.byteLength(JSON.stringify(s))>750000))return result(429,'review-required');
  const plan=planSamples(r.samples),cost=totalCost(plan,r.model);
- const reservations=s.reservations.filter(a=>a.at>now-MONTH||s.jobs[a.id]?.state==='parked');
- const fullFits=s.requests.filter(t=>t>now-DAY).length+plan.chunks.length<=policy.orgRpd&&within(s,policy,now,r.uid,plan.billed,cost);
- const parkingAvailable=!Object.values(s.jobs).some(j=>j.funded&&resumable(j));
- const heldRow=Object.values(s.jobs).some(j=>j.state==='parked'&&!j.attempts.length)?1:0;
+ const reservations=s.reservations.filter(a=>heldActive(s,a)||a.at>now-MONTH||s.jobs[a.id]?.state==='parked');
+ const fullFits=s.requests.filter(t=>t>now-DAY).length+futureFullRequests(s)+plan.chunks.length<=policy.orgRpd&&within(s,policy,now,r.uid,plan.billed,cost);
+ const parkingAvailable=multiJobs(s)||!Object.values(s.jobs).some(j=>j.funded&&resumable(j));
+ const heldRow=Object.values(s.jobs).filter(j=>j.state==='parked'&&!j.attempts.length).length;
  if(reservations.length+heldRow>=120)return result(429,'review-required');
- const progressive=!fullFits&&s.version===11&&parkedEpoch(s.config.epoch)&&r.scheduler==='parked-slot-v1'&&r.parallel&&plan.chunks.length>1&&parkingAvailable;
+ const multiStart=multiJobs(s)&&r.scheduler==='multi-slot-v1'&&r.parallel;
+ if(multiJobs(s)&&!multiStart)return result(409,'client-update-required');
+ const progressive=multiStart||!fullFits&&s.version===11&&parkedEpoch(s.config.epoch)&&r.scheduler==='parked-slot-v1'&&r.parallel&&plan.chunks.length>1&&parkingAvailable;
  let funded=null;
  if(progressive){
   const q=slotQuote(s,policy,now,r.uid,r.model,plan,[],0,r.parallel);
@@ -324,17 +411,28 @@ function start(s,r,config,keys,now){
   funded={at:now};
  }else if(!fullFits){
   const until=budgetReadyAt(s,policy,now,r.uid,plan.billed,cost,plan.chunks.length);
-  return result(429,'budget-wait',until===null?{}:{retryAfter:wait(until,now)});
+  const retry=until===null?capacityRecheck(s,policy,plan.billed,cost):wait(until,now);
+  return result(429,'budget-wait',retry===null?{}:{retryAfter:retry});
  }
  // A parked job does not own a dispatch key lease. Prefer another eligible
  // key for an ordinary job to reduce waits, but do not block its only key.
  // The same parked key is always rechecked on reacquire; never hop keys.
- const parkedKey=Object.values(s.jobs).find(j=>j.state==='parked')?.key;
- const free=keys.filter(k=>(s.keys[k]||0)<=now).sort((a,b)=>Number(a===parkedKey)-Number(b===parkedKey)||(s.keys[a]||0)-(s.keys[b]||0)||a.localeCompare(b));
- if(!free.length)return result(429,'key-wait',{retryAfter:wait(Math.min(...keys.map(k=>s.keys[k])),now)});
- s.jobs[r.id]={id:r.id,uid:r.uid,signature:r.signature,model:r.model,lang:r.lang,samples:r.samples,hashes:r.hashes,
- ...(r.previous?{previous:r.previous,sourceSignature:r.sourceSignature}:r.independentRun?{independentRun:true,sourceSignature:r.sourceSignature}:{}),...(r.parallel?{parallel:{limit:r.parallel,overlaps:r.overlaps,slots:[],closing:null}}:{}),...(funded?{funded}:{}),epoch:s.config.epoch,configDigest:policyDigest(s.config),key:free[0],state:funded?'parked':'active',next:0,inFlight:null,attempts:[],prevOverlap:null,cancel:false,at:now,billed:plan.billed,micros:cost};
- s.signatures[r.signature]=r.id;s.reservations=funded?reservations:[...reservations,{id:r.id,at:now,uid:r.uid,seconds:plan.billed,micros:cost}];if(!funded)s.active=r.id;s.clock=now;
+ const parkedKeys=new Set(Object.values(s.jobs).filter(j=>j.state==='parked').map(j=>j.key));
+ const leased=multiJobs(s)?new Set(activeRows(s).map(j=>j.key)):new Set();
+ const idleKeys=keys.filter(k=>!leased.has(k));
+ if(!idleKeys.length)return result(429,'job-active',{retryAfter:5});
+ const free=idleKeys.filter(k=>(s.keys[k]||0)<=now).sort((a,b)=>Number(parkedKeys.has(a))-Number(parkedKeys.has(b))||(s.keys[a]||0)-(s.keys[b]||0)||a.localeCompare(b));
+ if(!free.length){const seconds=wait(Math.min(...idleKeys.map(k=>s.keys[k])),now);return result(429,'key-wait',{retryAfter:leased.size?Math.min(seconds,5):seconds})}
+ const newJob={id:r.id,uid:r.uid,signature:r.signature,model:r.model,lang:r.lang,samples:r.samples,hashes:r.hashes,
+ ...(r.previous?{previous:r.previous,sourceSignature:r.sourceSignature}:r.independentRun?{independentRun:true,sourceSignature:r.sourceSignature}:{}),...(r.parallel?{parallel:{limit:r.parallel,overlaps:r.overlaps,slots:[],closing:null}}:{}),...(funded?{funded}:{}),...(multiStart?{scheduler:'multi-slot-v1'}:{}),epoch:s.config.epoch,configDigest:policyDigest(s.config),key:free[0],state:funded?'parked':'active',next:0,inFlight:null,attempts:[],prevOverlap:null,cancel:false,at:now,billed:plan.billed,micros:cost};
+ const newReservations=funded?reservations:[...reservations,{id:r.id,at:now,uid:r.uid,seconds:plan.billed,micros:cost}];
+ if(multiJobs(s)){
+  // No mutation on denied prospective capacity: store.atomic only receives
+  // the original state until the entire worst-case commitment fits.
+  const trial={...s,jobs:{...s.jobs,[r.id]:newJob},signatures:{...s.signatures,[r.signature]:r.id},reservations:newReservations,clock:now};
+  if(!structuralCapacity(trial)?.ok)return result(429,'ledger-capacity',{notDispatched:true});
+ }
+ s.jobs[r.id]=newJob;s.signatures[r.signature]=r.id;s.reservations=newReservations;if(!funded)claimActive(s,newJob);s.clock=now;
  return result(200,'reserved',{count:plan.chunks.length,billedSeconds:plan.billed,estimatedMicros:cost,...(r.parallel?{parallel:r.parallel}:{}),...(funded?{parked:true,budgetWave:fundedView(s,s.jobs[r.id],now)}:{})});
 }
 function overlapHash(body,ch,other){
@@ -343,13 +441,27 @@ function overlapHash(body,ch,other){
  return b>a?sha(body.subarray(44+2*(a-ch.from),44+2*(b-ch.from))):null;
 }
 function admit(s,id,uid,i,body,config,keys,now){
+ if(!multiJobs(s))return admitTransition(s,id,uid,i,body,config,keys,now);
+ // Independent safety fence even if an older/malformed source arrived with
+ // more committed history than can fit. No provider grant or ledger write.
+ if(s.requests.length>=STRUCT_REQ_MAX||structuralCapacity(s)?.ok!==true)return result(429,'ledger-capacity',{notDispatched:true});
+ const trial=structuredClone(s),out=admitTransition(trial,id,uid,i,body,config,keys,now);
+ if(!out.internal)return out;
+ if(!valid(trial,now))return result(429,'ledger-capacity',{notDispatched:true});
+ Object.assign(s,trial);return out;
+}
+function admitTransition(s,id,uid,i,body,config,keys,now){
  const denied=authoritative(s,config,now);if(denied)return denied;const policy=s.config.policy;
  const j=s.jobs[id];
- if(!j||j.uid!==uid||!resumable(j)||j.state==='active'&&s.active!==id||j.state==='parked'&&!j.funded)return result(409,'job-not-active');
+ if(!j||j.uid!==uid||!resumable(j)||j.state==='active'&&!currentActive(s,j)||j.state==='parked'&&!j.funded)return result(409,'job-not-active');
  if(j.inFlight!==null)return result(409,'in-flight-no-retry');
  if(j.epoch!==s.config.epoch||j.configDigest!==policyDigest(s.config))return result(503,'configuration-changed');
  if(j.parallel&&(i<j.next||j.parallel.slots.some(x=>x.index===i)))return result(409,'duplicate-or-out-of-order');
- if(!j.funded&&!within(s,policy,now,uid))return result(429,'budget-wait');
+ if(!j.funded&&!within(s,policy,now,uid)){
+  if(!multiJobs(s))return result(429,'budget-wait');
+  const at=budgetReadyAt(s,policy,now,uid,0,0,0),retry=at===null?capacityRecheck(s,policy,0,0):wait(at,now);
+  return retry===null?result(429,'review-required'):result(429,'preflight-budget',{notDispatched:true,retryAfter:retry});
+ }
  if(j.cancel||s.hold||s.blockUntil>now||!keys.includes(j.key))return result(429,'review-required');
  if(j.parallel){
   if(j.parallel.closing)return result(409,'job-closing');
@@ -363,6 +475,7 @@ function admit(s,id,uid,i,body,config,keys,now){
   if(i&&overlapHash(body,ch,plan.chunks[i-1])!==j.parallel.overlaps[i-1]||i+1<plan.chunks.length&&overlapHash(body,ch,plan.chunks[i+1])!==j.parallel.overlaps[i])return result(400,'overlap-mismatch');
  }else if(i&&overlapHash(body,ch,plan.chunks[i-1])!==j.prevOverlap)return result(400,'overlap-mismatch');
  const requests=s.requests.filter(t=>t>now-DAY),minute=requests.filter(t=>t>now-60000);
+ if(multiJobs(s)&&pendingGrants(s)>=P_LIMIT)return result(429,'preflight-window',{notDispatched:true,retryAfter:1});
  if(j.funded){
   // Duplicate/ownership/bytes/overlap fences already verified above. Only
   // this exact atomic pre-dispatch rejection can clear a client pending lane.
@@ -373,17 +486,17 @@ function admit(s,id,uid,i,body,config,keys,now){
    return result(429,code,{notDispatched:true,retryAfter:q.retryAfter??1});
   }
  }
- if(requests.length>=policy.orgRpd)return j.funded?result(429,'preflight-budget',{notDispatched:true,retryAfter:wait(Math.min(...requests)+DAY,now)}):result(429,'budget-wait');
+ if(requests.length>=policy.orgRpd)return j.funded||multiJobs(s)?result(429,'preflight-budget',{notDispatched:true,retryAfter:wait(Math.min(...requests)+DAY,now)}):result(429,'budget-wait');
  if(minute.length>=policy.orgRpm)return result(429,'preflight-rpm',{retryAfter:wait(Math.min(...minute)+60000,now)});
  if(j.funded){
   // Reacquire one global dispatch slot and charge this exact index in the
   // SAME transaction as the pending receipt. No speculative reservation.
-  if(s.active&&s.active!==id||j.state==='parked'&&(s.keys[j.key]||0)>now)throw Error('turn-fence');
+  if(turnBusy(s,j)||j.state==='parked'&&(s.keys[j.key]||0)>now)throw Error('turn-fence');
   const debt=slotCharge(plan,j.model,[...j.parallel.slots.map(x=>x.index),i]);
   const other={...s,reservations:s.reservations.filter(x=>x.id!==id)};
   if(!within(other,policy,now,uid,debt.seconds,debt.micros))throw Error('budget-fence');
   let r=s.reservations.find(x=>x.id===id);if(!r&&s.reservations.length>=120)return result(429,'review-required');if(!r){r={id,at:now,uid,...debt};s.reservations.push(r)}else Object.assign(r,{at:now,...debt});
-  j.funded={at:now};j.state='active';s.active=id;
+  j.funded={at:now};j.state='active';claimActive(s,j);
  }
  s.requests.push(now);j.attempts.push(now);if(j.parallel)j.parallel.slots.push({index:i,at:now,state:'pending'});else{j.inFlight=i;j.prevOverlap=overlapHash(body,ch,plan.chunks[i+1])}s.clock=now;
  return {status:200,body:{code:'admitted'},internal:{key:j.key,model:j.model,language:j.lang,duration:ch.samples/HZ,last:i===plan.chunks.length-1}};
@@ -396,10 +509,16 @@ function closeParallel(s,j,out,now,retry=0){
  if(out==='429')s.blockUntil=Math.max(s.blockUntil,now+retry*1000);
 }
 function settle(s,id,i,out,now,retry=0){
+ if(!multiJobs(s))return settleTransition(s,id,i,out,now,retry);
+ const trial=structuredClone(s),answer=settleTransition(trial,id,i,out,now,retry);
+ if(!valid(trial,now))throw Error('structural-settlement-fence');
+ Object.assign(s,trial);return answer;
+}
+function settleTransition(s,id,i,out,now,retry=0){
  if(!valid(s,now))throw Error('bad-ledger');
  const j=s.jobs[id];
  if(j?.parallel){
-  if(s.active!==id||j.state!=='active')throw Error('unknown-state');
+  if(!currentActive(s,j))throw Error('unknown-state');
   const slot=j.parallel.slots.find(x=>x.index===i);
   if(!slot||slot.state!=='pending')throw Error('unknown-state');
   slot.state=out;slot.settledAt=now;
@@ -411,13 +530,13 @@ function settle(s,id,i,out,now,retry=0){
    if(j.funded){
     const r=s.reservations.find(x=>x.id===id);if(!r)throw Error('missing-reservation');
     // Last known settlement releases the slot, retaining exact charge.
-    // No other job can have consumed headroom while this job owned it.
-    r.at=now;j.funded={at:now};j.state='parked';s.active=null;
+    // Active reservation remained counted even if old while another key ran.
+    r.at=now;j.funded={at:now};j.state='parked';releaseActive(s);
    }
   }
   return false;
  }
- if(!j||s.active!==id||j.inFlight!==i||j.next!==i)throw Error('unknown-state');
+ if(!currentActive(s,j)||j.inFlight!==i||j.next!==i)throw Error('unknown-state');
  if(out!=='complete'){terminal(s,j,out,now,retry);return false;}
  j.next++;j.inFlight=null;s.clock=now;
  if(j.cancel||j.next===planSamples(j.samples).chunks.length){terminal(s,j,j.cancel?'cancelled':'processed',now);return true;}
@@ -430,7 +549,7 @@ function cancel(s,id,uid,now,expected=null){
  const j=s.jobs[id];
  if(!j||j.uid!==uid)return result(404,'job-not-found');
  if(!resumable(j))return result(200,'already-terminal');
- if(j.state==='parked'&&s.active&&s.jobs[s.active]?.key===j.key)return result(409,'abandon-not-safe');
+ if(j.state==='parked'&&keyBusy(s,j))return result(409,'abandon-not-safe');
  if(expected&&(j.epoch!==expected.epoch||j.configDigest!==policyDigest(expected)))return result(409,'recovery-required');
  if(j.parallel){
   j.cancel=true;closeParallel(s,j,'cancelled',now);s.clock=now;
@@ -476,7 +595,7 @@ export function makeLongHandler({ownerUid,origin,keys,config,mode='owner-only',r
    const check=async()=>{const p=await authenticate();if(!p.uid)return p;
     // No admission, upload, charge, lease or quota mutation. Exact enabled
     // epoch/version via durable read, never cache success after response.
-    try{return await atomic(s=>authoritative(s,config,now())||result(200,['signed-in-queue','signed-in-queue-dialog','signed-in-queue-restart','signed-in-queue-parallel','signed-in-queue-all-parallel'].includes(mode)?'signed-in-queue-available':mode==='signed-in-password'?'signed-in-cloud-available':'owner-pilot-available',mode==='signed-in-queue-all-parallel'?{parallel:P_LIMIT,shortParallel:true,...(allowsIndependentRun?{independentRuns:true}:{})}:mode==='signed-in-queue-parallel'?{parallel:P_LIMIT}:{}))}catch{return unavailable()}
+    try{return await atomic(s=>authoritative(s,config,now())||result(200,['signed-in-queue','signed-in-queue-dialog','signed-in-queue-restart','signed-in-queue-parallel','signed-in-queue-all-parallel'].includes(mode)?'signed-in-queue-available':mode==='signed-in-password'?'signed-in-cloud-available':'owner-pilot-available',mode==='signed-in-queue-all-parallel'?{parallel:P_LIMIT,shortParallel:true,...(allowsIndependentRun?{independentRuns:true}:{}) ,...(multiJobs(s)?{multiJobs:true}:{})}:mode==='signed-in-queue-parallel'?{parallel:P_LIMIT}:{}))}catch{return unavailable()}
    };
    return mode!=='owner-only'?coalescedStatus(config,auth,check):check();
   }
@@ -520,13 +639,13 @@ export function makeLongHandler({ownerUid,origin,keys,config,mode='owner-only',r
       if(ticket===priorFence)return result(200,'parallel-recovery-terminal',{completed:done,missing,count});
      }
      if(j.state==='cancelled'&&action==='parallel-recover-inspect'&&ticket===fence)return result(200,'parallel-recovery-terminal',{completed:done,missing,count});
-     if(!resumable(j)||j.state==='active'&&s.active!==id||j.cancel||j.parallel.closing||j.epoch!==config.epoch||j.configDigest!==s.policySeal)return result(409,'abandon-not-safe');
-     const keyBusy=j.state==='parked'&&s.active&&s.jobs[s.active]?.key===j.key;
-     if(action==='parallel-recover-inspect')return keyBusy?result(409,'parked-key-busy'):result(200,'parallel-recovery-view',{completed:done,missing,count,ticket:fence});
+     if(!resumable(j)||j.state==='active'&&!currentActive(s,j)||j.cancel||j.parallel.closing||j.epoch!==config.epoch||j.configDigest!==s.policySeal)return result(409,'abandon-not-safe');
+     const parkedKeyBusy=j.state==='parked'&&keyBusy(s,j);
+     if(action==='parallel-recover-inspect')return parkedKeyBusy?result(409,'parked-key-busy'):result(200,'parallel-recovery-view',{completed:done,missing,count,ticket:fence});
      if(ticket!==fence||req.signal?.aborted)return result(409,'abandon-not-safe');
      // Exact reviewed ticket and same known parked state: the only safe
      // no-mutation abandon retry receipt, if another job borrowed its key.
-     if(keyBusy)return result(409,'parked-key-busy',{notMutated:true});
+     if(parkedKeyBusy)return result(409,'parked-key-busy',{notMutated:true});
      j.cancel=true;closeParallel(s,j,'cancelled',t);terminal(s,j,'cancelled',t);return result(200,'parallel-recovery-abandoned',{completed:done,missing,count});
     })
    }catch{return unavailable()}
@@ -564,7 +683,7 @@ export function makeLongHandler({ownerUid,origin,keys,config,mode='owner-only',r
      // only reconciliation of lost abandonment ACK without repeating writes.
      const fence=sha(JSON.stringify([j.id,j.signature,j.epoch,j.configDigest,j.next,j.attempts,s.policySeal,local,pending]));
      if(j.state==='cancelled'&&action==='recover-inspect'&&ticket===fence)return result(200,'recovery-terminal',{next:j.next,count});
-     if(j.state!=='active'||s.active!==id||j.next>=count)return result(409,'abandon-not-safe');
+     if(!currentActive(s,j)||j.next>=count)return result(409,'abandon-not-safe');
      if(action==='recover-inspect')return result(200,'recovery-view',{next:j.next,count,ticket:fence,quarantined:old});
      if(ticket!==fence||req.signal?.aborted)return result(409,'abandon-not-safe');
      terminal(s,j,'cancelled',t);return result(200,'recovery-abandoned',{next:j.next,count});
@@ -592,7 +711,7 @@ export function makeLongHandler({ownerUid,origin,keys,config,mode='owner-only',r
     return await atomic(s=>{
      const t=now(),denied=authoritative(s,config,t);if(denied)return denied;
      const j=s.jobs[id];if(!j||j.uid!==uid)return result(404,'job-not-found');
-     if(j.parallel||s.hold||j.state!=='active'||s.active!==id||j.inFlight!==null||j.cancel||j.next!==Number(ix)||j.epoch!==s.config.epoch||j.configDigest!==policyDigest(s.config))
+     if(j.parallel||s.hold||!currentActive(s,j)||j.inFlight!==null||j.cancel||j.next!==Number(ix)||j.epoch!==s.config.epoch||j.configDigest!==policyDigest(s.config))
        return result(409,'abandon-not-safe');
      terminal(s,j,'cancelled',t);return result(200,'abandoned-known',{next:j.next})
     })
@@ -616,7 +735,12 @@ export function makeLongHandler({ownerUid,origin,keys,config,mode='owner-only',r
    if(parallel!==undefined||overlaps!==undefined){
     if(!['signed-in-queue-parallel','signed-in-queue-all-parallel'].includes(mode)||!int(parallel,1,P_LIMIT)||!Array.isArray(overlaps)||overlaps.length!==plan.chunks.length-1||overlaps.some(h=>typeof h!=='string'||!hex.test(h)))return result(400,'invalid-manifest');
    }
-   if(manifest.scheduler!==undefined&&(manifest.scheduler!=='parked-slot-v1'||!parallel||plan.chunks.length<2))return result(400,'invalid-manifest');
+      // Exact E28 capability and new scheduler marker: old cached starts are
+   // rejected before any reservation or PCM admission. Existing job inspect/
+   // chunk/recovery continues through its unchanged durable identity.
+   const multi=config.epoch===28&&ledgerVersion===11;
+   if(multi&&(manifest.scheduler!=='multi-slot-v1'||!int(parallel,1,Math.min(P_LIMIT,plan.chunks.length))))return result(409,'client-update-required');
+   if(!multi&&manifest.scheduler!==undefined&&(manifest.scheduler!=='parked-slot-v1'||!parallel||plan.chunks.length<2))return result(400,'invalid-manifest');
    try{return await atomic(s=>start(s,{id,signature,uid,model,lang,samples:manifest.samples,hashes:manifest.hashes,...(previous?{previous,sourceSignature:base}:independentRun?{independentRun:true,sourceSignature:base}:{}),...(parallel?{parallel,overlaps}:{}) ,...(manifest.scheduler?{scheduler:manifest.scheduler}:{})},config,keys.map(k=>k.id),now()))}catch{return unavailable()}
   }
   const ix=head(req,'x-km-index');if(!/^\d{1,2}$/.test(ix))return result(400,'invalid-index');const i=Number(ix);
@@ -960,16 +1084,16 @@ function rebindMetadata(config){
  return {config:structuredClone(config),policyHighWater:config.epoch,policySeal:policyDigest(config),policyFault:false};
 }
 function parkedRebindIdle(s,previous,origin,authorization,requiredDigest,t,disabled=null){
- if(!configOK(previous)||!previous.enabled||![20,22,24].includes(previous.epoch)||!configOK(origin)||!origin.enabled||origin.epoch!==16||!hex.test(requiredDigest||'')||!validBenchmarkAuthorization(authorization)||s?.version!==11||!configOK(s.config)||!object(s.jobs)||
+ if(!configOK(previous)||!previous.enabled||![20,22,24,26].includes(previous.epoch)||!configOK(origin)||!origin.enabled||origin.epoch!==16||!hex.test(requiredDigest||'')||!validBenchmarkAuthorization(authorization)||s?.version!==11||!configOK(s.config)||!object(s.jobs)||
   !sameFields(s,Object.keys(initialLong(s.config,11)))||!sameFields(s.config,['epoch','binding','enabled','policy'])||!sameFields(s.config.policy,policyFields)||!sameFields(previous.policy,policyFields)||!sameFields(origin.policy,policyFields)||s.active!==null||s.hold!==false||s.policyFault!==false||s.blockUntil>t||s.policyHighWater!==s.config.epoch||s.policySeal!==policyDigest(s.config)||
   !policyFields.every(k=>s.config.policy[k]===previous.policy[k]&&origin.policy[k]===previous.policy[k]&&previous.policy[k]===SAME_SCHEMA_POLICY[k])||previous.binding===origin.binding)return null;
  const current=disabled||previous;
  if(!configOK(current)||s.config.epoch!==current.epoch||s.config.enabled!==current.enabled||s.config.binding!==current.binding||s.policySeal!==policyDigest(current))return null;
  const parked=uniqueParked(s);
- if(!Object.values(s.jobs).some(j=>j?.state==='processed')||!Object.values(s.jobs).every(j=>j&&j.epoch<=previous.epoch&&(['processed','cancelled','429'].includes(j.state)||[22,24].includes(previous.epoch)&&parked&&j===parked[1])))return null;
+ if(!Object.values(s.jobs).some(j=>j?.state==='processed')||!Object.values(s.jobs).every(j=>j&&j.epoch<=previous.epoch&&(['processed','cancelled','429'].includes(j.state)||[22,24,26].includes(previous.epoch)&&parked&&j===parked[1])))return null;
  if(parked){
   const [id,j]=parked;
-  if(![22,24].includes(previous.epoch)||!hex.test(id)||j.id!==id||j.epoch!==previous.epoch||j.configDigest!==policyDigest(previous)||!j.funded||j.inFlight!==null||j.cancel!==false||!object(j.parallel)||j.parallel.closing!==null||!Array.isArray(j.parallel.slots)||j.parallel.slots.some(x=>x?.state!=='complete')||parallelPending(j).length!==0||s.active!==null)return null;
+  if(![22,24,26].includes(previous.epoch)||!hex.test(id)||j.id!==id||j.epoch!==previous.epoch||j.configDigest!==policyDigest(previous)||!j.funded||j.inFlight!==null||j.cancel!==false||!object(j.parallel)||j.parallel.closing!==null||!Array.isArray(j.parallel.slots)||j.parallel.slots.some(x=>x?.state!=='complete')||parallelPending(j).length!==0||s.active!==null)return null;
   // Disabled E23 is quarantine only. This projection is PURE and ONLY
   // reachable from the read-only E24 rebind preview. Never relax valid(),
   // authoritative(), makeLongHandler or the existing runtime epoch fence.
@@ -986,7 +1110,7 @@ function parkedRebindIdle(s,previous,origin,authorization,requiredDigest,t,disab
 function parkedPreservationProof(s,previous,expected,disabled,second,safe,t){
  const parked=uniqueParked(s);if(!parked)return undefined;
  const [id,job]=parked;
- if(![22,24].includes(previous.epoch)||expected.epoch!==previous.epoch+2)return null;
+ if(![22,24,26].includes(previous.epoch)||expected.epoch!==previous.epoch+2)return null;
  const sourceState=second?{...s,...rebindMetadata(previous)}:s;
  const disabledState=second?s:{...s,...rebindMetadata(disabled)};
  const targetMeta=rebindMetadata(expected);
@@ -1001,11 +1125,14 @@ function parkedPreservationProof(s,previous,expected,disabled,second,safe,t){
   sourceStateDigest:ledgerStateDigest(sourceState),disabledStateDigest:ledgerStateDigest(disabledState),activeStateDigest:ledgerStateDigest(activeState)};
 }
 function parkedRebindPreview(s,expected,previous,origin,authorization,requiredDigest,t,second){
- if(!configOK(expected)||!expected.enabled||![22,24,26].includes(expected.epoch)||!configOK(previous)||previous.epoch!==expected.epoch-2||!configOK(origin)||!sameFields(expected.policy,policyFields)||!policyFields.every(k=>expected.policy[k]===previous.policy[k])||expected.binding===previous.binding||expected.binding===origin.binding)return null;
+ if(!configOK(expected)||!expected.enabled||![22,24,26,28].includes(expected.epoch)||!configOK(previous)||previous.epoch!==expected.epoch-2||!configOK(origin)||!sameFields(expected.policy,policyFields)||!policyFields.every(k=>expected.policy[k]===previous.policy[k])||expected.binding===previous.binding||expected.binding===origin.binding)return null;
  const disabled={...structuredClone(expected),epoch:expected.epoch-1,enabled:false};
  const safe=parkedRebindIdle(s,previous,origin,authorization,requiredDigest,t,second?disabled:null);if(!safe)return null;
  const parkedPreservation=parkedPreservationProof(s,previous,expected,disabled,second,safe,t);if(parkedPreservation===null)return null;
  const activationFieldsOnly=rebindMetadata(expected),extra=parkedPreservation?{parkedPreservation}:{};
+ // A parked target is already validated by valid(activeState,t) in the pure proof above.
+ // A terminal-only E28 target needs the same exact prospective structural/runtime bound.
+ if(expected.epoch===28&&!parkedPreservation){const targetState={...s,...activationFieldsOnly};if(structuralCapacity(targetState)?.ok!==true||!valid(targetState,t))return null;}
  return second?{...safe,activationFieldsOnly,...extra}:{...safe,migrationFieldsOnly:rebindMetadata(disabled),activationFieldsOnly,...extra};
 }
 
@@ -1014,7 +1141,7 @@ export function parkedRebindMigrationPreview(s,expected,previous,origin,authoriz
 export function parkedRebindActivationPreview(s,expected,previous,origin,authorization,requiredDigest,t){return parkedRebindPreview(s,expected,previous,origin,authorization,requiredDigest,t,true)}
 // Exact GET-only operator predicate. No raw jobs/keys/UIDs/requests emitted.
 export function parkedRebindPreflight(s,t,sourceEpoch=20){
- const pin=sourceEpoch===20?REBIND_V260:sourceEpoch===22?REBIND_V261:sourceEpoch===24?REBIND_V263:null;if(!pin)return null;
+ const pin=sourceEpoch===20?REBIND_V260:sourceEpoch===22?REBIND_V261:sourceEpoch===24?REBIND_V263:sourceEpoch===26?REBIND_V264:null;if(!pin)return null;
  const previous={epoch:sourceEpoch,enabled:true,binding:pin.previousBinding,policy:SAME_SCHEMA_POLICY},origin={epoch:16,enabled:true,binding:pin.benchmarkBinding,policy:SAME_SCHEMA_POLICY};
  if(policyDigest(previous)!==pin.previousSeal)return null;
  const safe=parkedRebindIdle(s,previous,origin,s?.benchmark?.authorization,pin.benchmarkDigest,t);if(!safe)return null;

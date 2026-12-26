@@ -4,6 +4,7 @@ import {planDurableQueue,mergeQueue,queueReview,recoveryGap} from './groq-queue-
 const states=['new','starting','active','abandoning','done','stopped'],uuid=/^[a-zA-Z0-9-]{32,64}$/,digest=/^[a-f0-9]{64}$/;
 const int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
 export const INDEPENDENT_RUN_ENGINE_GUARD='independent-run-v1';
+export const MULTI_JOB_ENGINE_GUARD='multi-slot-v1';
 const runNonceOK=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
 export const SAFE_WAIT=['budget-wait','key-wait','quota-wait','job-active'];
 const waitReasonOK=x=>SAFE_WAIT.includes(x)||x==='stored-wait';
@@ -78,7 +79,7 @@ function markFunded(p,v,total){
  }else if(p.progressiveBudget===true)throw Error('queue-reconcile-required');
 }
 const waitText=k=>k==='budget'?'Chờ hạn mức an toàn của web':k==='key'?'Chờ khung giờ tiếp theo của khóa API':'Chờ lượt đang chạy';
-export async function runQueue({scope,load,save,create=save,jobId,call,prepareChunk=async()=>undefined,hashesFor,overlapsFor,parallelLimit=0,bytesFor,signal,progress=()=>{},partial=()=>{},now=Date.now,sleep=s=>new Promise(r=>setTimeout(r,s*1000))}){
+export async function runQueue({scope,load,save,create=save,jobId,call,prepareChunk=async()=>undefined,hashesFor,overlapsFor,parallelLimit=0,multiRun=false,bytesFor,signal,progress=()=>{},partial=()=>{},now=Date.now,sleep=s=>new Promise(r=>setTimeout(r,s*1000))}){
  let q=await load();if(!q){q=newQueue({...scope,jobId,now});validateQueue(q,scope);await create(q)}const plan=validateQueue(q,scope);
  const known=()=>q.parts.reduce((n,p)=>n+knownIndices(p).length,0),state=(msg)=>progress(msg,acknowledgedCoreSamples(plan,q.parts)/plan.samples);
  const persist=async()=>{validateQueue(q,scope);await save(structuredClone(q))};
@@ -120,17 +121,18 @@ export async function runQueue({scope,load,save,create=save,jobId,call,prepareCh
    if(p.waitUntil){state('Đang kiểm tra lại lượt đã lưu…');p.waitUntil=0;delete p.waitReason;await persist()}
    state('Đang chuẩn bị âm thanh phần '+(i+1)+' / '+plan.parts.length+'…');const hashes=await hashesFor(part);check(signal);
    if(!Array.isArray(hashes)||hashes.length!==total||hashes.some(x=>!digest.test(x)))throw Error('queue-hashes');
-   if(parallelLimit&&total>1&&!p.lane)p.lane={limit:Math.min(4,parallelLimit),pending:[],buffer:[]};
+   if(parallelLimit&&(multiRun||total>1)&&!p.lane)p.lane={limit:Math.min(4,parallelLimit,...(multiRun?[total]:[])),pending:[],buffer:[]};
    let overlaps=null;
    if(p.lane){
     if(!overlapsFor||parallelLimit<p.lane.limit)throw Error('queue-configuration-changed');
     overlaps=await overlapsFor(part);check(signal);if(!Array.isArray(overlaps)||overlaps.length!==total-1||overlaps.some(h=>!digest.test(h)))throw Error('queue-hashes');
    }
-   const manifest=new TextEncoder().encode(JSON.stringify({samples:part.to-part.from,hashes,...(p.previousJob?{previousJob:p.previousJob}:q.runNonce!==undefined?{independentRun:'v1'}:{}),...(p.lane?{parallel:p.lane.limit,overlaps,scheduler:'parked-slot-v1'}:{})}));
+   const manifest=new TextEncoder().encode(JSON.stringify({samples:part.to-part.from,hashes,...(p.previousJob?{previousJob:p.previousJob}:q.runNonce!==undefined?{independentRun:'v1'}:{}),...(p.lane?{parallel:p.lane.limit,overlaps,scheduler:multiRun?'multi-slot-v1':'parked-slot-v1'}:{})}));
    for(;;){
     check(signal);p.phase='starting';await persist();state('Chuẩn bị phần '+(i+1)+' / '+plan.parts.length+'…');
     const a=await call(p.id,'start',manifest,0);
     if(a.status===200&&a.data.code==='reserved'&&a.data.count===total&&a.data.billedSeconds===part.plan.billed&&(!p.lane||a.data.parallel===p.lane.limit)){markFunded(p,a.data,total);p.phase='active';await persist();break}
+    if(a.status===409&&a.data.code==='client-update-required')throw Error('queue-preference-update');
     if(a.status===409&&a.data.code==='duplicate-job'){
      const v=await inspect(p);if(resumableView(v)&&!v.recoveryRequired&&!v.inFlight&&!v.cancelPending&&v.next===0&&v.count===total&&(!p.lane||v.parallel===p.lane.limit&&!v.closing&&sameIndices(v.completed,[])&&sameIndices(v.pending,[]))){markFunded(p,v,total);p.phase='active';await persist();break}
      if(plan.parts.length===1&&!v){
@@ -141,7 +143,7 @@ export async function runQueue({scope,load,save,create=save,jobId,call,prepareCh
      throw Object.assign(Error('queue-reconcile-required'),{known:view()})
     }
     if(a.status===429&&SAFE_WAIT.includes(a.data.code)){
-     const secs=a.data.code==='job-active'?60:waitSecs(a.data.retryAfter);
+     const secs=a.data.code==='job-active'?(waitSecs(a.data.retryAfter)||60):waitSecs(a.data.retryAfter);
      p.phase='new';await persist();if(!secs)throw Object.assign(Error('queue-limit-wait'),{known:view()});
      await delay(p,secs,a.data.code);continue
     }
@@ -163,7 +165,7 @@ export async function runQueue({scope,load,save,create=save,jobId,call,prepareCh
    // If the page crashes after the provider request, pending remains in
    // storage. It is intentionally never cleared by a mere status response.
    let a;try{a=await call(p.id,'chunk',body,ix,prepared)}catch{throw Object.assign(Error('queue-reconcile-required'),{known:view()})}
-   if(a.status===429&&a.data.code==='preflight-rpm'&&waitSecs(a.data.retryAfter)&&a.data.retryAfter<=60){
+   if(a.status===429&&waitSecs(a.data.retryAfter)&&(a.data.code==='preflight-rpm'&&a.data.retryAfter<=60||a.data.code==='preflight-budget'&&a.data.notDispatched===true||a.data.code==='preflight-window'&&a.data.notDispatched===true&&a.data.retryAfter<=60)){
     // Proven no upstream attempt. Clear only on this explicit receipt.
     p.pending=null;await persist();const end=now()+a.data.retryAfter*1000;
     while(now()<end){check(signal);state('Đang chờ lượt · '+Math.ceil((end-now())/1000)+' giây. Tự tiếp tục.');await sleep(Math.min(5,Math.ceil((end-now())/1000)),signal)}continue
@@ -314,7 +316,7 @@ async function runParallelPart({p,part,persist,call,prepareChunk,bytesFor,signal
    }
    return update(()=>{
     const code=a.data?.code,seconds=waitSecs(a.data?.retryAfter);
-    if(a.status===429&&seconds&&(['preflight-rpm','preflight-window'].includes(code)&&seconds<=60||p.progressiveBudget===true&&['preflight-budget','preflight-turn','preflight-key'].includes(code)&&a.data.notDispatched===true)){
+    if(a.status===429&&seconds&&(['preflight-rpm','preflight-window'].includes(code)&&seconds<=60||(code==='preflight-budget'||p.progressiveBudget===true&&['preflight-turn','preflight-key'].includes(code))&&a.data.notDispatched===true)){
      l.pending=l.pending.filter(x=>x!==i);if(seconds>=wait){wait=seconds;waitKind=code==='preflight-budget'?'budget':code==='preflight-key'?'key':'turn'}return;
     }
     if(a.status!==200||!validOutput(a.data,i,part.plan.chunks[i])){
