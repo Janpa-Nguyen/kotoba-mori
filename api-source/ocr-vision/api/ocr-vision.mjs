@@ -4,7 +4,7 @@ import {deploymentSettings,accountVerifier,durableStore,makeService} from '../se
 import {createVerifier,withVerifiedOidc} from '../server/groq-wif.mjs';
 import {makeHandler,admission,provider,out,PATH,DISCLOSURE,MAX_BYTES} from '../server/vision-core.mjs';
 import {isCustomerMode} from '../server/vision-customer.mjs';
-import {ACTION as OWNER_PREVIEW_ACTION,SELF_ACTION as SELF_OWNER_PREVIEW_ACTION,makeOwnerPreview} from '../server/vision-owner-preview.mjs';
+import {ACTION as OWNER_PREVIEW_ACTION,SELF_ACTION as SELF_OWNER_PREVIEW_ACTION,SAME_SELF_ACTION as SAME_SELF_OWNER_PREVIEW_ACTION,makeOwnerPreview} from '../server/vision-owner-preview.mjs';
 function shape(r,c){
  const h=r.headers,u=new URL(r.url),a=h.get('x-km-ocr-action'),n=h.get('content-length');
  return u.pathname===PATH&&!u.search&&r.method==='POST'&&h.get('origin')===c.origin&&(h.get('x-km-ocr-disclosure')===(c.disclosure||DISCLOSURE)||isCustomerMode(c.mode)&&a==='status'&&h.get('x-km-ocr-disclosure')===DISCLOSURE)&&
@@ -21,7 +21,7 @@ export function makeDeploymentHandler({env=process.env,network=globalThis.fetch,
  let saved=null;
  const ownerPreview=makeOwnerPreview({env,network,serviceReady,loadJose,now});
  return {async fetch(request){
-  if([OWNER_PREVIEW_ACTION,SELF_OWNER_PREVIEW_ACTION].includes(request.headers.get('x-km-ocr-action')))return ownerPreview(request);
+  if([OWNER_PREVIEW_ACTION,SELF_OWNER_PREVIEW_ACTION,SAME_SELF_OWNER_PREVIEW_ACTION].includes(request.headers.get('x-km-ocr-action')))return ownerPreview(request);
   try{
    const cfg=deploymentSettings(env);
    if(!shape(request,cfg))return out(403,'vision-denied');

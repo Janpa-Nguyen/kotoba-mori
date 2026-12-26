@@ -29,6 +29,12 @@ export const saveQueue=q=>{
  if(!validId(q?.id)||JSON.stringify(q).length>12_000_000)throw Error('queue-storage');
  return access('readwrite',s=>s.put(q));
 };
+// Initial journal creation is INSERT-only. A collision cannot reopen or
+// overwrite another run. Existing records and archived attempts stay put.
+export const createQueue=q=>{
+ if(!validId(q?.id)||JSON.stringify(q).length>12_000_000)throw Error('queue-storage');
+ return access('readwrite',s=>s.add(q));
+};
 export async function lockQueue(id,fn){
  if(!validId(id)||!navigator.locks?.request)throw Error('queue-storage');
  return navigator.locks.request('kotoba-groq-queue:'+id,{mode:'exclusive',ifAvailable:true},lock=>{if(!lock)throw Error('queue-already-open');return fn()});

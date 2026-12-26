@@ -69,6 +69,19 @@ export function selfDeclarationRebindPreview(old,incumbentCfg,targetCfg,now){
  if(!validState(document,targetCfg,{enabled:false})||digest([document.lastNow,document.attempts,document.grants])!==digest([old.lastNow,old.attempts,old.grants]))throw Error('self-rebind-ineligible');
  return {collection:LEDGER_COLLECTION,id:LEDGER_ID,project:targetCfg.projectId,database:targetCfg.databaseId,document,proof:{sourceVersion:2,targetVersion:2,sourceDigest:digest(old),targetDigest:digest(document),historyDigest:digest([old.lastNow,old.attempts]),grantsDigest:digest(old.grants),sourceBinding:incumbentCfg.binding,targetBinding:targetCfg.binding,attempts:old.attempts.length,grants:old.grants.length,lastNow:old.lastNow,sourceDeployment:incumbentCfg.wif.deploymentId,targetDeployment:targetCfg.wif.deploymentId}};
 }
+// Pure same-mode V2 -> V2 deployment rebind only. The source is exact V262;
+// user eligibility/disclosure, provider limits, attempts/grants/clock stay
+// identical. No authority or write operation is provided by this function.
+export function selfDeclarationSameModeRebindPreview(old,incumbentCfg,targetCfg,now){
+ const sameScope=incumbentCfg?.wif&&targetCfg?.wif&&Object.keys(incumbentCfg.wif).sort().join(',')===Object.keys(targetCfg.wif).sort().join(',')&&Object.keys(incumbentCfg.wif).every(k=>k==='deploymentId'||incumbentCfg.wif[k]===targetCfg.wif[k]);
+ if(!sameScope||incumbentCfg.mode!==SELF_MODE||targetCfg.mode!==SELF_MODE||incumbentCfg.disclosure!==SELF_DISCLOSURE||targetCfg.disclosure!==SELF_DISCLOSURE||incumbentCfg.adultClientPolicy!==SELF_SCOPE||targetCfg.adultClientPolicy!==SELF_SCOPE||
+ incumbentCfg.regionSource!==REGION_SOURCE||targetCfg.regionSource!==REGION_SOURCE||
+ incumbentCfg.wif.deploymentId!=='__PRIVATE_RELEASE_DEPLOYMENT_REQUIRED__'||incumbentCfg.binding!=='__PRIVATE_RELEASE_BINDING_REQUIRED__'||
+ incumbentCfg.wif.deploymentId===targetCfg.wif.deploymentId||incumbentCfg.binding===targetCfg.binding||incumbentCfg.origin!==targetCfg.origin||incumbentCfg.model!==targetCfg.model||incumbentCfg.ownerUid!==targetCfg.ownerUid||incumbentCfg.projectId!==targetCfg.projectId||incumbentCfg.databaseId!==targetCfg.databaseId||JSON.stringify(incumbentCfg.policy)!==JSON.stringify(targetCfg.policy)||!validState(old,incumbentCfg)||!Number.isSafeInteger(now)||now-old.lastNow<120000)throw Error('self-same-mode-rebind-ineligible');
+ const document={...structuredClone(old),enabled:false,binding:targetCfg.binding};
+ if(!validState(document,targetCfg,{enabled:false})||digest([document.lastNow,document.attempts,document.grants])!==digest([old.lastNow,old.attempts,old.grants]))throw Error('self-same-mode-rebind-ineligible');
+ return {collection:LEDGER_COLLECTION,id:LEDGER_ID,project:targetCfg.projectId,database:targetCfg.databaseId,document,proof:{sourceVersion:2,targetVersion:2,sourceDigest:digest(old),targetDigest:digest(document),historyDigest:digest([old.lastNow,old.attempts]),grantsDigest:digest(old.grants),sourceBinding:incumbentCfg.binding,targetBinding:targetCfg.binding,attempts:old.attempts.length,grants:old.grants.length,lastNow:old.lastNow,sourceDeployment:incumbentCfg.wif.deploymentId,targetDeployment:targetCfg.wif.deploymentId}};
+}
 export function durableStore(cfg,db){
  if(db.databaseId!==cfg.databaseId)throw Error('database-mismatch');
  // Exactly fixed separate ledger: no dynamic collection/document and no

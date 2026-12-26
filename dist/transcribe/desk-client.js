@@ -2,7 +2,8 @@ import {wordWindow} from './word-cues.js';
 import {resetDoc,addSegment,setAudioAvailable} from './desk-ui.js';
 import {createRecord,createRecordOnce,updateRecord,setFingerprint,fingerprint} from './history-store.js';
 import {bindHistory} from './desk-history.js';
-import {groqModel,runGroq,cloudStatus,ownerBootstrap} from './groq-client.js';
+import {groqModel,cloudStatus,ownerBootstrap} from './groq-client.js';
+import * as cloudAPI from './groq-client.js';
 import {requestGroqConsent} from './groq-consent.js';
 try{const theme=localStorage.getItem('kotoba-mori-theme');if(theme==='dark'||theme==='light')document.documentElement.dataset.theme=theme}catch{}
 const $=id=>document.getElementById(id), fileInput=$('file'), start=$('start'), cancel=$('cancel'), player=$('player'), status=$('status');
@@ -41,14 +42,15 @@ async function showOwnerSetup(){
  }
  $('setup').append(panel);
 }
+function validIndependentQueue(mod){return mod?.TURBO_ALTERNATE_GUARD==='alternate-journal-v1'&&mod.NEW_RUN_GUARD==='independent-run-v1'&&typeof mod.runQueueGroq==='function'&&typeof mod.abandonQueueGroq==='function'}
 async function admitCloudUI(){
  const q=new URLSearchParams(location.search),owner=q.get('owner-cloud')==='1';
  if(owner&&q.get('setup')==='1'){await showOwnerSetup();return;}
  if(owner&&q.get('benchmark')==='1'){const mod=await import('./groq-benchmark-owner.js');await mod.mountBenchmark($('setup'));return;}
  // Logged-out/named-login-only tabs cannot obtain Firebase password token,
  // so no status POST. A named-login marker is a UI hint, never authentication.
- const mode=await cloudStatus(AbortSignal.timeout(20000));
- if(!['signed-in-cloud-available','signed-in-queue-available','signed-in-queue-parallel-available','signed-in-queue-all-parallel-available'].includes(mode)&&!(owner&&mode==='owner-pilot-available')){
+ const mode=cloudAPI.INDEPENDENT_STATUS_GUARD==='independent-run-v1'?await cloudStatus(AbortSignal.timeout(20000),undefined,true):null;
+ if(mode!=='signed-in-queue-all-parallel-available'){
   let named=false;try{named=sessionStorage.getItem('kotoba:managed:restore:1')==='1'}catch{}
   if(named){const n=document.createElement('p');n.id='groqNamedHint';n.className='hint';n.textContent='Nếu đang đăng nhập bằng tên tài khoản, Groq Cloud chưa hỗ trợ phiên này. Hãy dùng Đăng nhập email ở Bàn học trong cùng tab.';$('modelHint').after(n)}
   return;
@@ -58,8 +60,8 @@ async function admitCloudUI(){
  // runner is present. A mixed cached deployment must remain safe.
  let guardedQueue=false;
  if(mode==='signed-in-queue-all-parallel-available'){
-  try{guardedQueue=(await import('./groq-queue-client.js')).TURBO_ALTERNATE_GUARD==='alternate-journal-v1'}catch{}
-  if(!cloudAllowed||cloudMode!==mode)return;
+  try{guardedQueue=validIndependentQueue(await import('./groq-queue-client.js'))}catch{}
+  if(!cloudAllowed||cloudMode!==mode)return;if(!guardedQueue){hideCloud();return;}
  }
  const suffix=mode==='owner-pilot-available'?' (thử nghiệm chủ sở hữu)':'';
  for(const [value,text] of [['groq-turbo','Cloud · Groq Turbo'],['groq-large','Cloud · Groq Large v3']])if(!model.querySelector('option[value="'+value+'"]'))model.add(new Option(text+suffix,value));
@@ -76,7 +78,7 @@ $('clearModel').onclick=()=>{mf.value='';mf.onchange();};model.addEventListener(
 });
 $('language').addEventListener('change',()=>{$('viHint').hidden=$('language').value!=='vietnamese'});
 if(typeof navigator.deviceMemory==='number'&&navigator.deviceMemory<=4){const info=document.querySelector('.info');const n=document.createElement('p');n.textContent='Trình duyệt báo thiết bị có ít bộ nhớ. Hãy thử tệp vài giây; nếu đứng máy, dùng máy tính có nhiều RAM hơn.';info.append(n);}
-let file=null,run=0,selectionRevision=0,busy=false,worker=null,resultURL='',resultName='',segments=[],timed=false,edited=false,hasEnds=false;
+let file=null,run=0,selectionRevision=0,busy=false,worker=null,resultURL='',resultName='',segments=[],timed=false,edited=false,hasEnds=false,lastQueueRun=null;
 const durationMax=300, maxBytes=1_000_000_000,maxSeconds=3600, maxSamples=durationMax*16000;let longAbort=null,partial=false,unsavedPartial=false;
 let historyRecord=null,historyUI=null,historyWrites=Promise.resolve(),historySerial=0,restoreSerial=0,restoreRecord=null,restoreAbort=null,historyTimer=null,liveDraft=null,resultGaps=[];
 // Explicit caller restoration belongs after busy state is released. Never
@@ -90,11 +92,16 @@ function restoreCallerAfterEnabled(target,valid){
  requestAnimationFrame(()=>{if(valid())focusIfLost(target)});
 }
 const abandonButton=document.createElement('button');abandonButton.type='button';abandonButton.textContent='Bỏ hàng đợi đã dừng';abandonButton.id='abandonQueue';abandonButton.hidden=true;start.after(abandonButton);
-function refreshAbandon(){abandonButton.hidden=!(['signed-in-queue-available','signed-in-queue-parallel-available','signed-in-queue-all-parallel-available'].includes(cloudMode)&&groqModel(model.value)&&file&&!busy);abandonButton.disabled=busy}
+function sameLastQueueRun(target){return !!target&&target===lastQueueRun&&target.file===file&&target.revision===selectionRevision&&target.model===model.value&&target.lang===$('language').value&&target.mode===cloudMode}
+function refreshAbandon(){if(lastQueueRun&&!sameLastQueueRun(lastQueueRun))lastQueueRun=null;abandonButton.hidden=!(cloudMode==='signed-in-queue-all-parallel-available'&&sameLastQueueRun(lastQueueRun)&&file&&!busy);abandonButton.disabled=busy}
 abandonButton.onclick=async()=>{
- if(busy||!file)return;const chosen=file,chosenModel=model.value,lang=$('language').value,selectedRevision=selectionRevision,mode=cloudMode,invoker=abandonButton,replacing=edited||unsavedPartial;let consentShown=false;active(true);cancel.hidden=true;$('stopHere').hidden=true;
- try{const mod=await import('./groq-queue-client.js');const signal=AbortSignal.timeout(120000),stillCurrent=()=>busy&&file===chosen&&selectionRevision===selectedRevision&&model.value===chosenModel&&$('language').value===lang&&cloudMode===mode;
-   const r=await mod.abandonQueueGroq({file:chosen,chosenModel,lang,signal,stillCurrent,requestConsent:d=>{consentShown=true;return requestGroqConsent(d,{signal,valid:stillCurrent,invoker,deferFocus:true,replacing})}});
+ if(busy||!file||!sameLastQueueRun(lastQueueRun))return;const target=lastQueueRun,chosen=file,chosenModel=model.value,lang=$('language').value,selectedRevision=selectionRevision,mode=cloudMode,invoker=abandonButton,replacing=edited||unsavedPartial;let consentShown=false;active(true);cancel.hidden=true;$('stopHere').hidden=true;
+ try{const mod=await import('./groq-queue-client.js');if(!validIndependentQueue(mod))throw Error('queue-preference-update');const signal=AbortSignal.timeout(120000),stillCurrent=()=>busy&&file===chosen&&selectionRevision===selectedRevision&&model.value===chosenModel&&$('language').value===lang&&cloudMode===mode;
+   // Only the exact current/last failed journal captured after durable insert.
+   // No old same-file search, resume, or ambiguous selection.
+   const sameRunScope=()=>stillCurrent()&&sameLastQueueRun(target);if(!sameRunScope())throw Error('queue-reconcile-required');
+   const r=await mod.abandonQueueGroq({file:chosen,chosenModel,lang,resumeId:target.id,signal,stillCurrent:sameRunScope,requestConsent:d=>{consentShown=true;return requestGroqConsent(d,{signal,valid:sameRunScope,invoker,deferFocus:true,replacing})}});
+   if(lastQueueRun===target)lastQueueRun=null;
    if(r.hasSpeech){
     detachHistory();if(resultURL)URL.revokeObjectURL(resultURL);resultURL=URL.createObjectURL(chosen);resultName=chosen.name;player.src=resultURL;
     segments=r.segments;timed=false;hasEnds=false;partial=true;unsavedPartial=true;edited=false;resultGaps=r.gaps||[];renderGaps(resultGaps,true);
@@ -103,10 +110,11 @@ abandonButton.onclick=async()=>{
    }
    if(!r.hasSpeech&&r.gaps?.length){resultGaps=r.gaps;renderGaps(resultGaps,false)}
    say(r.gaps?.length?'Đã bỏ hàng đợi. Đã đánh dấu chính xác khoảng mất phản hồi cần nghe lại; không gửi lại.':'Đã bỏ hàng đợi an toàn. Giữ lời đã lưu, không hoàn hạn mức hoặc gửi lại.')}
- catch(e){say({'queue-not-found':'Không có hàng đợi đã lưu cho đúng tệp và model này.','queue-reconcile-required':'Lượt đang gửi hoặc chưa rõ kết quả; không thể giải phóng an toàn. Hãy đối chiếu trước.','queue-already-open':'Hàng đợi vẫn đang chờ kết quả ở tab này/tab khác.','queue-already-done':'Hàng đợi đã hoàn tất.','queue-abandon-declined':'Không thay đổi hàng đợi.','queue-parked-key-busy':'Khóa API đang dùng cho lượt khác. Thử bỏ lượt đã dừng sau.','queue-abandoned':'Hàng đợi này đã bỏ; giữ bản nháp, không gửi lại.'}[e.message]||'Chưa xác nhận được việc bỏ hàng đợi. Không thử lại nếu lượt trước chưa rõ.',true)}
+ catch(e){if(lastQueueRun===target&&['queue-already-done','queue-abandoned','queue-not-found'].includes(e.message))lastQueueRun=null;say({'queue-not-found':'Không có hàng đợi đã lưu cho đúng tệp và model này.','queue-preference-update':'Hãy cập nhật trang rồi thử lại.','queue-reconcile-required':'Lượt đang gửi hoặc chưa rõ kết quả; không thể giải phóng an toàn. Hãy đối chiếu trước.','queue-already-open':'Hàng đợi vẫn đang chờ kết quả ở tab này/tab khác.','queue-already-done':'Hàng đợi đã hoàn tất.','queue-abandon-declined':'Không thay đổi hàng đợi.','queue-parked-key-busy':'Khóa API đang dùng cho lượt khác. Thử bỏ lượt đã dừng sau.','queue-abandoned':'Hàng đợi này đã bỏ; giữ bản nháp, không gửi lại.'}[e.message]||'Chưa xác nhận được việc bỏ hàng đợi. Không thử lại nếu lượt trước chưa rõ.',true)}
  finally{active(false);if(consentShown)restoreCallerAfterEnabled(invoker,()=>!busy&&file===chosen&&selectionRevision===selectedRevision)}
 };
 model.addEventListener('change',refreshAbandon);
+$('language').addEventListener('change',refreshAbandon);
 const say=(text,error=false)=>{$('sessionStatus').hidden=!text;status.textContent=text;status.classList.toggle('error',error);status.setAttribute('role',error?'alert':'status')};
 const clock=t=>new Date(Math.round(Math.max(0,t)*1000)).toISOString().slice(11,23);
 let progressTimer=null,progressStarted=null,currentPct=0,allAudioAcknowledged=false;
@@ -278,6 +286,7 @@ function cloudPartialReason(reason){
  if(reason==='groq-auth-timeout')return 'Đã giữ bản nháp. Kiểm tra đăng nhập để tiếp tục.';
  if(['groq-auth','groq-auth-required','queue-auth-required'].includes(reason))return 'Đã giữ bản nháp. Vui lòng đăng nhập lại.';
  if(['queue-reconcile-required','queue-unknown','groq-unknown','queue-unknown-no-retry','groq-unknown-no-retry'].includes(reason))return 'Chưa rõ kết quả. Đã giữ bản nháp; không tự gửi lại.';
+ if(reason==='queue-review-required')return 'Dịch vụ cần kiểm tra trạng thái chung. Đã giữ bản nháp.';
  if(reason==='queue-storage')return 'Không lưu được tiến độ. Hãy tải bản nháp để giữ lời đã nhận.';
  if(['queue-provider-quota','groq-provider-quota'].includes(reason))return 'Groq đã trả giới hạn (429). Đã giữ bản nháp; không tự gửi lại.';
  if(['queue-provider-spend-limit','groq-provider-spend-limit'].includes(reason))return 'Dịch vụ tạm gián đoạn. Đã giữ bản nháp.';
@@ -314,16 +323,17 @@ start.onclick=async()=>{
    const stillCurrent=()=>id===run&&busy&&selectionRevision===selectedRevision&&file===chosen&&model.value===chosenModel&&$('language').value===lang&&cloudAllowed&&cloudMode===modeAtStart;
    if(!stillCurrent())return;
    say('Đang chuẩn bị âm thanh trên máy. Chỉ gửi sau khi bạn đồng ý.');
-   cloudQueueAttempt=cloudMode==='signed-in-queue-all-parallel-available'||(['signed-in-queue-available','signed-in-queue-parallel-available'].includes(cloudMode)&&(!Number.isFinite(duration)||duration>1500));
-   let runner=runGroq;
-   if(cloudQueueAttempt){let mod;try{mod=await import('./groq-queue-client.js')}catch{throw Error('queue-preference-update')}
-    if(mod.TURBO_ALTERNATE_GUARD!=='alternate-journal-v1')throw Error('queue-preference-update');runner=mod.runQueueGroq;
-   }
+   cloudQueueAttempt=cloudMode==='signed-in-queue-all-parallel-available';
+   if(!cloudQueueAttempt)throw Error('queue-preference-update');
+   let mod;try{mod=await import('./groq-queue-client.js')}catch{throw Error('queue-preference-update')}
+   if(!validIndependentQueue(mod))throw Error('queue-preference-update');
+   const runner=mod.runQueueGroq;
    if(id!==run)return;
-   const result=await runner({file:chosen,duration,chosenModel,lang,signal:ctl.signal,expectedCloudMode:modeAtStart,stillCurrent,requestConsent:async d=>{consentShown=true;const yes=await requestGroqConsent(d,{signal:ctl.signal,valid:stillCurrent,replacing,invoker,deferFocus:true});
+   const result=await runner({file:chosen,duration,chosenModel,lang,resumeId:null,signal:ctl.signal,expectedCloudMode:modeAtStart,stillCurrent,onRunIdentity:qid=>{if(stillCurrent()&&typeof qid==='string'&&/^[a-f0-9]{64}$/.test(qid))lastQueueRun={id:qid,uiRun:id,file:chosen,revision:selectedRevision,model:chosenModel,lang,mode:modeAtStart}},requestConsent:async d=>{consentShown=true;const yes=await requestGroqConsent(d,{signal:ctl.signal,valid:stillCurrent,replacing,invoker,deferFocus:true});
     if(yes&&stillCurrent())focusIfLost($('stopHere'));return yes},onPhase:text=>{if(id===run)say(text)},onShortFallback:()=>{if(id===run)cloudQueueAttempt=false},onAttempt:()=>{if(id===run)cloudMayHaveSent=true},onPartial:known=>{if(id===run){cloudSnapshot={show:()=>showCloudResult(known,'cancelled'),count:known.knownChunks,total:known.totalChunks};if(['signed-in-queue-parallel-available','signed-in-queue-all-parallel-available'].includes(modeAtStart)&&cloudQueueAttempt)renderCloudPreview(known)}},progress:(text,f)=>{if(id!==run)return;say(text);setProgress(f);}});
    if(id!==run)return;
    showCloudResult(result);
+   if(lastQueueRun?.uiRun===id&&(!partial||result.knownChunks===result.totalChunks))lastQueueRun=null;
    if(partial){if(allAudioAcknowledged){setProgress(1,true);$('progressPercent').textContent='100% âm thanh'}say((allAudioAcknowledged?'Đã xử lý hết âm thanh. ':'')+cloudPartialReason(result.reason),true);}
    else {setProgress(1,true);say('Đã nhận bản chép từ Groq. Hãy nghe đối chiếu.')}
   }catch(e){
@@ -334,13 +344,14 @@ start.onclick=async()=>{
      'queue-parked-key-busy':'Khóa API đang dùng cho lượt khác. Có thể bỏ lượt đã dừng sau.',
      'queue-restart-not-eligible':'Chưa rõ kết quả lượt cũ. Chưa gửi âm thanh mới.',
      'queue-duplicate-job':'Tệp này đã có lượt trước. Chưa gửi lại âm thanh.',
-     'queue-resume-large':'Tệp này có lượt Large v3 chưa hoàn tất. Chọn Large v3 để tiếp tục hoặc bỏ lượt cũ; chưa gửi âm thanh.',
-     'queue-resume-turbo':'Tệp này có lượt Turbo chưa hoàn tất. Chọn Turbo để tiếp tục hoặc bỏ lượt cũ; chưa gửi âm thanh.',
+     'queue-resume-large':'Có lượt cũ dùng Large v3. Không tự tiếp tục lượt cũ.',
+     'queue-resume-turbo':'Có lượt cũ dùng Turbo. Không tự tiếp tục lượt cũ.',
      'queue-preference-update':'Cần tải lại trang để đối chiếu hàng đợi giữa hai model. Chưa gửi âm thanh.',
      'queue-duration':'Tệp phải từ 0,1 giây đến 60 phút, tối đa 256 MB.',
-     'queue-paused':'Đã tạm dừng. Chọn lại đúng tệp để tiếp tục khi an toàn.',
+     'queue-paused':'Đã tạm dừng. Giữ phần lời đã nhận.',
      'queue-storage':'Không lưu được tiến độ. Đã dừng gửi.',
-     'queue-reconcile-required':'Chưa rõ kết quả lượt trước. Không tự gửi lại.',
+     'queue-reconcile-required':'Chưa rõ kết quả lượt này. Không tự gửi lại.',
+     'queue-review-required':'Dịch vụ cần kiểm tra trạng thái chung. Chưa thể chép qua Groq.',
      'queue-already-open':'Tệp đang được chép ở tab khác.',
      'queue-limit-wait':'Chưa thể chép tiếp.',
      'groq-limit':'Tối đa 25 phút, 256 MB. Tệp dài hơn hãy chép trên máy.',
@@ -368,12 +379,7 @@ start.onclick=async()=>{
      'empty':'Groq không trả về lời nói. Không tự gửi lại.'
     };
     if(['groq-owner-only','groq-auth-required','groq-pilot-unavailable','groq-pilot-disabled','groq-configuration-changed'].includes(e.message))hideCloud();
-    if(e.message==='queue-resume-large'&&autoTurboDefault&&chosenModel==='groq-turbo'&&model.value===chosenModel&&file===chosen&&selectionRevision===selectedRevision){
-     // Restore the existing exact model ONLY when Turbo was our untouched
-     // default. Never auto-run: the next click shows normal resume consent.
-     autoTurboDefault=false;modelTouched=true;model.value='groq-large';model.dispatchEvent(new Event('change'));
-     say('Tệp này có lượt Large v3 chưa hoàn tất. Đã chọn lại Large v3; bấm Chép lời để tiếp tục. Chưa gửi âm thanh.',true);
-    }else say(msg[e.message]||'Chưa rõ kết quả; có thể đã phát sinh phí. Không tự gửi lại.',true);
+    say(msg[e.message]||'Chưa rõ kết quả; có thể đã phát sinh phí. Không tự gửi lại.',true);
    }
   }finally{if(longAbort===ctl)longAbort=null;if(id===run){cloudAttempt=false;cloudQueueAttempt=false;cloudSnapshot=null;cloudMayHaveSent=false}finish();}
   return;
@@ -444,7 +450,7 @@ cancel.onclick=()=>{if(!busy)return;const cloud=cloudAttempt,queue=cloudQueueAtt
  if(cloud&&known){known.show();$('resultTitle').textContent='Chưa hoàn tất'}
  else if(d){finishDraft(d,'cancelled',false);$('resultTitle').textContent='Chưa hoàn tất'}else renderGaps(resultGaps,!!resultURL);
  liveDraft=null;++run;longAbort?.abort();longAbort=null;if(pendingURL){if(pendingURL!==resultURL)URL.revokeObjectURL(pendingURL);pendingURL=''}abortLoad?.();cleanupWorker();active(false);
- say(queue?'Đã tạm dừng. Giữ lời đã nhận; chọn lại đúng tệp khi tiếp tục. Lượt đã gửi có thể vẫn tính phí.':cloud?(known?'Đã dừng và giữ '+known.count+'/'+known.total+' đoạn trong bản nháp. Lượt đã gửi có thể vẫn tính phí.':maySend?'Đã dừng chờ. Lượt đã gửi có thể vẫn xử lý/tính phí; không tự gửi lại.':'Đã dừng trước khi gửi âm thanh tới Groq.'):d?'Đã dừng. Bản chép chưa hoàn tất; phần đã có vẫn sửa và tải được.':'Đã hủy. Tệp của bạn không được tải lên.')};
+ say(queue?'Đã tạm dừng. Giữ lời đã nhận; lượt đã gửi có thể tính phí.':cloud?(known?'Đã dừng và giữ '+known.count+'/'+known.total+' đoạn trong bản nháp. Lượt đã gửi có thể vẫn tính phí.':maySend?'Đã dừng chờ. Lượt đã gửi có thể vẫn xử lý/tính phí; không tự gửi lại.':'Đã dừng trước khi gửi âm thanh tới Groq.'):d?'Đã dừng. Bản chép chưa hoàn tất; phần đã có vẫn sửa và tải được.':'Đã hủy. Tệp của bạn không được tải lên.')};
 window.addEventListener('pagehide',()=>{if(historyTimer)persistHistory();longAbort?.abort();restoreAbort?.abort();cleanupWorker()});window.addEventListener('beforeunload',e=>{if(edited||unsavedPartial||busy){e.preventDefault();e.returnValue=''}});
 
 $('stopHere').onclick=()=>cancel.click();

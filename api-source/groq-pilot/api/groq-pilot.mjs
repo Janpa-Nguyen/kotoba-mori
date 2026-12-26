@@ -22,7 +22,7 @@ async function ready(cfg){
 export function makeDeploymentHandler({env=process.env,network=globalThis.fetch,serviceReady=ready,loadJose=()=>import('jose')}={}){
  let oidcVerifier;
  const uniqueDiagnostic=makeUniqueOwnerDiagnostic({env,network,serviceReady,loadJose});
- return {async fetch(request){if(request.headers.get('x-km-action')===UNIQUE_DIAG_ACTION)return env.KM_GROQ_SAME_SCHEMA_REBIND==='YES'||['22','24'].includes(env.KM_POLICY_EPOCH)?serve(request,null):uniqueDiagnostic(request);return traceBootstrap(request,async()=>{
+ return {async fetch(request){if(request.headers.get('x-km-action')===UNIQUE_DIAG_ACTION)return env.KM_GROQ_SAME_SCHEMA_REBIND==='YES'||['22','24','26'].includes(env.KM_POLICY_EPOCH)?serve(request,null):uniqueDiagnostic(request);return traceBootstrap(request,async()=>{
  try{
   const action=request.headers.get('x-km-action'),bootstrap=action==='bootstrap',benchmark=typeof action==='string'&&action.startsWith('benchmark-');
   const cfg=bootstrap?bootstrapSettings(env):settings(env);

@@ -104,7 +104,9 @@ $('recognizeAi').onclick=async()=>{
   if(active?.id!==id)return;end();
   if(['vision-auth','groq-auth','vision-denied','vision-unavailable','vision-eligibility-required'].includes(e?.message))declarationCurrent=null;
   const msg={'vision-auth':'Cần đăng nhập Kotoba để dùng AI.','groq-auth':'Cần đăng nhập Kotoba để dùng AI.','vision-eligibility-required':'Cần xác nhận điều kiện 18+ và điều khoản AI. OCR cục bộ vẫn dùng được.','vision-denied':'Tài khoản chưa đủ điều kiện AI 18+ tại Việt Nam. Bạn vẫn dùng được OCR cục bộ.','vision-too-large':'Vùng cắt vượt giới hạn AI. Chọn vùng nhỏ hơn.','vision-rate-limit':'Đã đạt giới hạn AI. Chờ hoặc dùng OCR cục bộ.','vision-duplicate':'Yêu cầu này đã được ghi nhận. Không tự gửi lại.','vision-invalid-crop':'Vùng cắt chưa hợp lệ.','vision-unavailable':'AI trực tuyến chưa sẵn sàng. Bạn vẫn dùng được OCR cục bộ.'};
-  status((msg[e?.message]||'Không nhận được kết quả AI.')+' Văn bản cũ vẫn được giữ.','warn');
+  const kind=e?.message,after=e?.phase==='recognize';
+  const transport=kind==='vision-transport'?(after?'Chưa nhận được kết quả Gemini. Không tự gửi lại.':'Không kết nối được Gemini. Chưa gửi ảnh.'):kind==='vision-response-unreadable'?(after?'Không đọc được kết quả Gemini. Không tự gửi lại.':'Phản hồi kiểm tra Gemini không hợp lệ. Chưa gửi ảnh.'):kind==='vision-failed'?'Gemini không trả kết quả hợp lệ.':null;
+  status((transport||msg[kind]||'Không nhận được kết quả AI.')+(result.value?' Bản cũ được giữ.':''),'warn');
  }
 };
 

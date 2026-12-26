@@ -15,7 +15,9 @@ export const LOCAL_LEDGER_ID='groq-kotoba-single-org-v1';
 export const REBIND_V260=Object.freeze({previousDeployment:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkOriginDeployment:'__PRIVATE_RELEASE_PIN_REQUIRED__',previousBinding:'__PRIVATE_RELEASE_PIN_REQUIRED__',previousSeal:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkBinding:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkDigest:'__PRIVATE_RELEASE_PIN_REQUIRED__'});
 // Exact nonsecret V260 canonical deployment, binding and terminal benchmark receipt.
 export const REBIND_V261=Object.freeze({previousDeployment:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkOriginDeployment:'__PRIVATE_RELEASE_PIN_REQUIRED__',previousBinding:'__PRIVATE_RELEASE_PIN_REQUIRED__',previousSeal:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkBinding:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkDigest:'__PRIVATE_RELEASE_PIN_REQUIRED__'});
-const parkedEpoch=e=>e===20||e===22||e===24;
+// Exact nonsecret V262 incumbent; same policy, existing ledger only.
+export const REBIND_V263=Object.freeze({previousDeployment:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkOriginDeployment:'__PRIVATE_RELEASE_PIN_REQUIRED__',previousBinding:'__PRIVATE_RELEASE_PIN_REQUIRED__',previousSeal:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkBinding:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkDigest:'__PRIVATE_RELEASE_PIN_REQUIRED__'});
+const parkedEpoch=e=>e===20||e===22||e===24||e===26;
 // Fixed application-local scope, NOT a fabricated provider organization ID.
 // One durable shared quota ledger for every approved same-project key and model.
 export const configBinding=({authProject,database,ownerUid,origin,keys,wif,admission='owner-only',benchmarkAuthorization=null})=>{
@@ -49,6 +51,11 @@ const langOK=x=>['','ja','vi','en'].includes(x);
 const terminalStates=['processed','cancelled','unknown','429','401','spend'];
 const sourceSignature=j=>j.sourceSignature||j.signature;
 const successor=(base,prior)=>sha(JSON.stringify(['restart-v1',base,prior]));
+// Only a fresh, explicitly selected run gets a distinct signature; exact
+// source remains available for signed recovery, quota and per-index dedup.
+const independentSignature=(base,id)=>sha(JSON.stringify(['independent-run-v1',base,id]));
+const independentEpoch=e=>e===26;
+const runUUID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const P_LIMIT=4,slotOutcomes=['pending','complete','cancelled','429','401','spend','unknown'];
 const rank={cancelled:1,'429':2,'401':3,spend:4,unknown:5};
 const parallelPending=j=>j.parallel.slots.filter(x=>x.state==='pending').map(x=>x.index).sort((a,b)=>a-b);
@@ -104,7 +111,9 @@ function valid(s,now){
  for(const [id,j] of Object.entries(s.jobs)){
   if(!object(j)||!hex.test(id)||j.id!==id||typeof j.signature!=='string'||!hex.test(j.signature)||s.signatures[j.signature]!==id||
    typeof j.uid!=='string'||!j.uid||typeof j.key!=='string'||!(/^[a-f0-9]{32}$/.test(j.key))||!Object.hasOwn(MODELS,j.model)||!langOK(j.lang)||!int(j.at,0,s.clock)||!int(j.epoch,1,s.policyHighWater)||typeof j.configDigest!=='string'||!hex.test(j.configDigest)||typeof j.cancel!=='boolean')return false;
-  if(j.previous!==undefined||j.sourceSignature!==undefined){
+  if(j.independentRun!==undefined){
+   if(j.independentRun!==true||s.version!==11||!independentEpoch(j.epoch)||j.previous!==undefined||typeof j.sourceSignature!=='string'||!hex.test(j.sourceSignature)||j.signature!==independentSignature(j.sourceSignature,j.id))return false;
+  }else if(j.previous!==undefined||j.sourceSignature!==undefined){
    const prior=s.jobs[j.previous];
    if(![7,8,9,10,11].includes(s.version)||typeof j.previous!=='string'||!hex.test(j.previous)||typeof j.sourceSignature!=='string'||!hex.test(j.sourceSignature)||!restartable(prior)||!sameSource(prior,j.uid,j.model,j.lang,j.samples,j.sourceSignature)||
     j.signature!==successor(j.sourceSignature,j.previous)||j.at<prior.closedAt||j.epoch<prior.epoch||j.id===j.previous)return false;
@@ -288,6 +297,9 @@ function terminal(s,j,out,now,retry=0){
 function start(s,r,config,keys,now){
  const denied=authoritative(s,config,now);if(denied)return denied;const policy=s.config.policy;
  if(s.jobs[r.id]||s.signatures[r.signature]||[10,11].includes(s.version)&&r.id===BENCH_ID)return result(409,'duplicate-job');
+ if(r.independentRun===true){
+  if(s.version!==11||!independentEpoch(config.epoch)||r.previous||typeof r.sourceSignature!=='string'||!hex.test(r.sourceSignature)||r.signature!==independentSignature(r.sourceSignature,r.id))return result(409,'invalid-manifest');
+ }
  if(r.previous){
   const prior=s.jobs[r.previous];
   if(![7,8,9,10,11].includes(s.version)||!restartable(prior)||!sameSource(prior,r.uid,r.model,r.lang,r.samples,r.sourceSignature)||hasChild(s,r.previous)||r.signature!==successor(r.sourceSignature,r.previous))return result(409,'restart-not-eligible');
@@ -321,7 +333,7 @@ function start(s,r,config,keys,now){
  const free=keys.filter(k=>(s.keys[k]||0)<=now).sort((a,b)=>Number(a===parkedKey)-Number(b===parkedKey)||(s.keys[a]||0)-(s.keys[b]||0)||a.localeCompare(b));
  if(!free.length)return result(429,'key-wait',{retryAfter:wait(Math.min(...keys.map(k=>s.keys[k])),now)});
  s.jobs[r.id]={id:r.id,uid:r.uid,signature:r.signature,model:r.model,lang:r.lang,samples:r.samples,hashes:r.hashes,
- ...(r.previous?{previous:r.previous,sourceSignature:r.sourceSignature}:{}),...(r.parallel?{parallel:{limit:r.parallel,overlaps:r.overlaps,slots:[],closing:null}}:{}),...(funded?{funded}:{}),epoch:s.config.epoch,configDigest:policyDigest(s.config),key:free[0],state:funded?'parked':'active',next:0,inFlight:null,attempts:[],prevOverlap:null,cancel:false,at:now,billed:plan.billed,micros:cost};
+ ...(r.previous?{previous:r.previous,sourceSignature:r.sourceSignature}:r.independentRun?{independentRun:true,sourceSignature:r.sourceSignature}:{}),...(r.parallel?{parallel:{limit:r.parallel,overlaps:r.overlaps,slots:[],closing:null}}:{}),...(funded?{funded}:{}),epoch:s.config.epoch,configDigest:policyDigest(s.config),key:free[0],state:funded?'parked':'active',next:0,inFlight:null,attempts:[],prevOverlap:null,cancel:false,at:now,billed:plan.billed,micros:cost};
  s.signatures[r.signature]=r.id;s.reservations=funded?reservations:[...reservations,{id:r.id,at:now,uid:r.uid,seconds:plan.billed,micros:cost}];if(!funded)s.active=r.id;s.clock=now;
  return result(200,'reserved',{count:plan.chunks.length,billedSeconds:plan.billed,estimatedMicros:cost,...(r.parallel?{parallel:r.parallel}:{}),...(funded?{parked:true,budgetWave:fundedView(s,s.jobs[r.id],now)}:{})});
 }
@@ -446,6 +458,7 @@ function coalescedStatus(config,bearer,fn){
 }
 export function makeLongHandler({ownerUid,origin,keys,config,mode='owner-only',recoveryPrevious=null,previousRuntime=null,verify,store,send,now=Date.now,benchmarkVersion=null,retiredBenchmark=null,retiredBenchmarkOrigin=null,progressiveBudget=false,requiredBenchmarkDigest=null}={}){
  const ledgerVersion=progressiveBudget===true&&mode==='signed-in-queue-all-parallel'?11:benchmarkVersion===FIXTURE_MANIFEST&&mode==='signed-in-queue-all-parallel'?10:mode==='signed-in-queue-all-parallel'?9:mode==='signed-in-queue-parallel'?8:mode==='signed-in-queue-restart'?7:mode==='signed-in-queue-dialog'?6:mode==='signed-in-queue'?5:mode==='signed-in-password'?4:3;
+ const allowsIndependentRun=ledgerVersion===11&&mode==='signed-in-queue-all-parallel'&&independentEpoch(config?.epoch);
  const atomic=fn=>store.atomic(s=>{if(s.version!==ledgerVersion)throw Error('ledger-version');if(retiredBenchmark&&!knownRetiredBenchmark(s.benchmark,retiredBenchmarkOrigin||previousRuntime,retiredBenchmark))throw Error('retired-benchmark-receipt-required');if(progressiveBudget&&(!configOK(s.config)||!s.config.enabled||s.policyFault||s.policyHighWater!==s.config.epoch||s.policySeal!==policyDigest(s.config)||s.policySeal!==policyDigest(config)||requiredBenchmarkDigest&&ledgerStateDigest(s.benchmark)!==requiredBenchmarkDigest))throw Error('sealed-ledger-binding-required');return fn(s)});
  const ready=['owner-only','signed-in-password','signed-in-queue','signed-in-queue-dialog','signed-in-queue-restart','signed-in-queue-parallel','signed-in-queue-all-parallel'].includes(mode)&&ownerUid&&typeof origin==='string'&&origin.startsWith('https://')&&Array.isArray(keys)&&keys.length>=1&&keys.length<=4&&new Set(keys.map(k=>k.id)).size===keys.length&&keys.every(k=>/^[a-f0-9]{32}$/.test(k.id))&&configOK(config)&&config.enabled&&(!progressiveBudget||ledgerVersion===11&&parkedEpoch(config.epoch)&&configOK(previousRuntime)&&previousRuntime.epoch===config.epoch-2&&configOK(retiredBenchmarkOrigin)&&retiredBenchmark&&(config.epoch===20||hex.test(requiredBenchmarkDigest||'')))&&verify&&store?.atomic&&send;
  return async req=>{
@@ -463,7 +476,7 @@ export function makeLongHandler({ownerUid,origin,keys,config,mode='owner-only',r
    const check=async()=>{const p=await authenticate();if(!p.uid)return p;
     // No admission, upload, charge, lease or quota mutation. Exact enabled
     // epoch/version via durable read, never cache success after response.
-    try{return await atomic(s=>authoritative(s,config,now())||result(200,['signed-in-queue','signed-in-queue-dialog','signed-in-queue-restart','signed-in-queue-parallel','signed-in-queue-all-parallel'].includes(mode)?'signed-in-queue-available':mode==='signed-in-password'?'signed-in-cloud-available':'owner-pilot-available',mode==='signed-in-queue-all-parallel'?{parallel:P_LIMIT,shortParallel:true}:mode==='signed-in-queue-parallel'?{parallel:P_LIMIT}:{}))}catch{return unavailable()}
+    try{return await atomic(s=>authoritative(s,config,now())||result(200,['signed-in-queue','signed-in-queue-dialog','signed-in-queue-restart','signed-in-queue-parallel','signed-in-queue-all-parallel'].includes(mode)?'signed-in-queue-available':mode==='signed-in-password'?'signed-in-cloud-available':'owner-pilot-available',mode==='signed-in-queue-all-parallel'?{parallel:P_LIMIT,shortParallel:true,...(allowsIndependentRun?{independentRuns:true}:{})}:mode==='signed-in-queue-parallel'?{parallel:P_LIMIT}:{}))}catch{return unavailable()}
    };
    return mode!=='owner-only'?coalescedStatus(config,auth,check):check();
   }
@@ -596,13 +609,15 @@ export function makeLongHandler({ownerUid,origin,keys,config,mode='owner-only',r
     if(!['signed-in-queue-restart','signed-in-queue-parallel','signed-in-queue-all-parallel'].includes(mode)||typeof manifest.previousJob!=='string'||!idPattern.test(manifest.previousJob)||manifest.previousJob===raw)return result(400,'invalid-manifest');
     previous=sha(uid+'\0'+manifest.previousJob);
    }
-   const signature=previous?successor(base,previous):base;
+   const independentRun=manifest.independentRun!==undefined;
+   if(independentRun&&(manifest.independentRun!=='v1'||!allowsIndependentRun||previous||!runUUID.test(raw)))return result(400,'invalid-manifest');
+   const signature=previous?successor(base,previous):independentRun?independentSignature(base,id):base;
    const parallel=manifest.parallel,overlaps=manifest.overlaps;
    if(parallel!==undefined||overlaps!==undefined){
     if(!['signed-in-queue-parallel','signed-in-queue-all-parallel'].includes(mode)||!int(parallel,1,P_LIMIT)||!Array.isArray(overlaps)||overlaps.length!==plan.chunks.length-1||overlaps.some(h=>typeof h!=='string'||!hex.test(h)))return result(400,'invalid-manifest');
    }
    if(manifest.scheduler!==undefined&&(manifest.scheduler!=='parked-slot-v1'||!parallel||plan.chunks.length<2))return result(400,'invalid-manifest');
-   try{return await atomic(s=>start(s,{id,signature,uid,model,lang,samples:manifest.samples,hashes:manifest.hashes,...(previous?{previous,sourceSignature:base}:{}),...(parallel?{parallel,overlaps}:{}) ,...(manifest.scheduler?{scheduler:manifest.scheduler}:{})},config,keys.map(k=>k.id),now()))}catch{return unavailable()}
+   try{return await atomic(s=>start(s,{id,signature,uid,model,lang,samples:manifest.samples,hashes:manifest.hashes,...(previous?{previous,sourceSignature:base}:independentRun?{independentRun:true,sourceSignature:base}:{}),...(parallel?{parallel,overlaps}:{}) ,...(manifest.scheduler?{scheduler:manifest.scheduler}:{})},config,keys.map(k=>k.id),now()))}catch{return unavailable()}
   }
   const ix=head(req,'x-km-index');if(!/^\d{1,2}$/.test(ix))return result(400,'invalid-index');const i=Number(ix);
   let body;try{body=await req.readBody(1920044);if(!validateWav(body))throw Error()}catch{return result(400,'invalid-wav')}
@@ -945,20 +960,20 @@ function rebindMetadata(config){
  return {config:structuredClone(config),policyHighWater:config.epoch,policySeal:policyDigest(config),policyFault:false};
 }
 function parkedRebindIdle(s,previous,origin,authorization,requiredDigest,t,disabled=null){
- if(!configOK(previous)||!previous.enabled||![20,22].includes(previous.epoch)||!configOK(origin)||!origin.enabled||origin.epoch!==16||!hex.test(requiredDigest||'')||!validBenchmarkAuthorization(authorization)||s?.version!==11||!configOK(s.config)||!object(s.jobs)||
+ if(!configOK(previous)||!previous.enabled||![20,22,24].includes(previous.epoch)||!configOK(origin)||!origin.enabled||origin.epoch!==16||!hex.test(requiredDigest||'')||!validBenchmarkAuthorization(authorization)||s?.version!==11||!configOK(s.config)||!object(s.jobs)||
   !sameFields(s,Object.keys(initialLong(s.config,11)))||!sameFields(s.config,['epoch','binding','enabled','policy'])||!sameFields(s.config.policy,policyFields)||!sameFields(previous.policy,policyFields)||!sameFields(origin.policy,policyFields)||s.active!==null||s.hold!==false||s.policyFault!==false||s.blockUntil>t||s.policyHighWater!==s.config.epoch||s.policySeal!==policyDigest(s.config)||
   !policyFields.every(k=>s.config.policy[k]===previous.policy[k]&&origin.policy[k]===previous.policy[k]&&previous.policy[k]===SAME_SCHEMA_POLICY[k])||previous.binding===origin.binding)return null;
  const current=disabled||previous;
  if(!configOK(current)||s.config.epoch!==current.epoch||s.config.enabled!==current.enabled||s.config.binding!==current.binding||s.policySeal!==policyDigest(current))return null;
  const parked=uniqueParked(s);
- if(!Object.values(s.jobs).some(j=>j?.state==='processed')||!Object.values(s.jobs).every(j=>j&&j.epoch<=previous.epoch&&(['processed','cancelled','429'].includes(j.state)||previous.epoch===22&&parked&&j===parked[1])))return null;
+ if(!Object.values(s.jobs).some(j=>j?.state==='processed')||!Object.values(s.jobs).every(j=>j&&j.epoch<=previous.epoch&&(['processed','cancelled','429'].includes(j.state)||[22,24].includes(previous.epoch)&&parked&&j===parked[1])))return null;
  if(parked){
   const [id,j]=parked;
-  if(previous.epoch!==22||!hex.test(id)||j.id!==id||j.epoch!==previous.epoch||j.configDigest!==policyDigest(previous)||!j.funded||j.inFlight!==null||j.cancel!==false||!object(j.parallel)||j.parallel.closing!==null||!Array.isArray(j.parallel.slots)||j.parallel.slots.some(x=>x?.state!=='complete')||parallelPending(j).length!==0||s.active!==null)return null;
+  if(![22,24].includes(previous.epoch)||!hex.test(id)||j.id!==id||j.epoch!==previous.epoch||j.configDigest!==policyDigest(previous)||!j.funded||j.inFlight!==null||j.cancel!==false||!object(j.parallel)||j.parallel.closing!==null||!Array.isArray(j.parallel.slots)||j.parallel.slots.some(x=>x?.state!=='complete')||parallelPending(j).length!==0||s.active!==null)return null;
   // Disabled E23 is quarantine only. This projection is PURE and ONLY
   // reachable from the read-only E24 rebind preview. Never relax valid(),
   // authoritative(), makeLongHandler or the existing runtime epoch fence.
-  if(disabled&&(disabled.epoch!==23||disabled.enabled!==false||disabled.binding===previous.binding))return null;
+  if(disabled&&(disabled.epoch!==previous.epoch+1||disabled.enabled!==false||disabled.binding===previous.binding))return null;
  }
  const incumbentProjection=parked&&disabled?{...s,...rebindMetadata(previous)}:s;
  if(!valid(incumbentProjection,t)||!knownRetiredBenchmark(s.benchmark,origin,authorization)||s.benchmark.state!=='processed'||s.benchmark.slots.length!==30||benchCompleted(s.benchmark).length!==30||ledgerStateDigest(s.benchmark)!==requiredDigest)return null;
@@ -971,7 +986,7 @@ function parkedRebindIdle(s,previous,origin,authorization,requiredDigest,t,disab
 function parkedPreservationProof(s,previous,expected,disabled,second,safe,t){
  const parked=uniqueParked(s);if(!parked)return undefined;
  const [id,job]=parked;
- if(previous.epoch!==22||expected.epoch!==24)return null;
+ if(![22,24].includes(previous.epoch)||expected.epoch!==previous.epoch+2)return null;
  const sourceState=second?{...s,...rebindMetadata(previous)}:s;
  const disabledState=second?s:{...s,...rebindMetadata(disabled)};
  const targetMeta=rebindMetadata(expected);
@@ -986,7 +1001,7 @@ function parkedPreservationProof(s,previous,expected,disabled,second,safe,t){
   sourceStateDigest:ledgerStateDigest(sourceState),disabledStateDigest:ledgerStateDigest(disabledState),activeStateDigest:ledgerStateDigest(activeState)};
 }
 function parkedRebindPreview(s,expected,previous,origin,authorization,requiredDigest,t,second){
- if(!configOK(expected)||!expected.enabled||![22,24].includes(expected.epoch)||!configOK(previous)||previous.epoch!==expected.epoch-2||!configOK(origin)||!sameFields(expected.policy,policyFields)||!policyFields.every(k=>expected.policy[k]===previous.policy[k])||expected.binding===previous.binding||expected.binding===origin.binding)return null;
+ if(!configOK(expected)||!expected.enabled||![22,24,26].includes(expected.epoch)||!configOK(previous)||previous.epoch!==expected.epoch-2||!configOK(origin)||!sameFields(expected.policy,policyFields)||!policyFields.every(k=>expected.policy[k]===previous.policy[k])||expected.binding===previous.binding||expected.binding===origin.binding)return null;
  const disabled={...structuredClone(expected),epoch:expected.epoch-1,enabled:false};
  const safe=parkedRebindIdle(s,previous,origin,authorization,requiredDigest,t,second?disabled:null);if(!safe)return null;
  const parkedPreservation=parkedPreservationProof(s,previous,expected,disabled,second,safe,t);if(parkedPreservation===null)return null;
@@ -999,7 +1014,7 @@ export function parkedRebindMigrationPreview(s,expected,previous,origin,authoriz
 export function parkedRebindActivationPreview(s,expected,previous,origin,authorization,requiredDigest,t){return parkedRebindPreview(s,expected,previous,origin,authorization,requiredDigest,t,true)}
 // Exact GET-only operator predicate. No raw jobs/keys/UIDs/requests emitted.
 export function parkedRebindPreflight(s,t,sourceEpoch=20){
- const pin=sourceEpoch===20?REBIND_V260:sourceEpoch===22?REBIND_V261:null;if(!pin)return null;
+ const pin=sourceEpoch===20?REBIND_V260:sourceEpoch===22?REBIND_V261:sourceEpoch===24?REBIND_V263:null;if(!pin)return null;
  const previous={epoch:sourceEpoch,enabled:true,binding:pin.previousBinding,policy:SAME_SCHEMA_POLICY},origin={epoch:16,enabled:true,binding:pin.benchmarkBinding,policy:SAME_SCHEMA_POLICY};
  if(policyDigest(previous)!==pin.previousSeal)return null;
  const safe=parkedRebindIdle(s,previous,origin,s?.benchmark?.authorization,pin.benchmarkDigest,t);if(!safe)return null;

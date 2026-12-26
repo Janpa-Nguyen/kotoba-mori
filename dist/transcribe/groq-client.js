@@ -33,11 +33,12 @@ export async function token(signal,expectedUid){
 // One zero-audio eligibility check on opening an authenticated Firebase tab,
 // rechecked before each upload. No anonymous/guest POST, no polling, no
 // Auth0 token substitution, no audio or credential logging.
-export async function cloudStatus(signal,expectedUid){
+export const INDEPENDENT_STATUS_GUARD='independent-run-v1';
+export async function cloudStatus(signal,expectedUid,requireIndependentRuns=false){
  try{
   const auth=await token(signal,expectedUid);check(signal);if(!auth.isCurrent())throw Error('groq-auth');const {idToken}=auth;
   const r=await fetch('/api/groq-pilot',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(20000)]),headers:{'Content-Type':'application/octet-stream','Authorization':'Bearer '+idToken,'x-km-action':'status','x-km-disclosure':'groq-pilot-status-v1'},body:new Uint8Array(0)});
-  const data=r.ok?await r.json():null,code=data?.code;if(code==='signed-in-queue-available'&&data.parallel===4)return data.shortParallel===true?'signed-in-queue-all-parallel-available':'signed-in-queue-parallel-available';return ['owner-pilot-available','signed-in-cloud-available','signed-in-queue-available'].includes(code)?code:null;
+  const data=r.ok?await r.json():null,code=data?.code;if(requireIndependentRuns&&data?.independentRuns!==true)return null;if(code==='signed-in-queue-available'&&data.parallel===4)return data.shortParallel===true?'signed-in-queue-all-parallel-available':'signed-in-queue-parallel-available';return ['owner-pilot-available','signed-in-cloud-available','signed-in-queue-available'].includes(code)?code:null;
  }catch(e){if(expectedUid){if(['groq-auth-timeout','groq-auth','groq-cancelled'].includes(e?.message))throw e;throw Error('groq-connection')}return null}
 }
 export async function ownerCloudAvailable(signal){return ['owner-pilot-available','signed-in-cloud-available','signed-in-queue-available','signed-in-queue-parallel-available','signed-in-queue-all-parallel-available'].includes(await cloudStatus(signal))}

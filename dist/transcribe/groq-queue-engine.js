@@ -3,6 +3,8 @@
 import {planDurableQueue,mergeQueue,queueReview,recoveryGap} from './groq-queue-plan.js';
 const states=['new','starting','active','abandoning','done','stopped'],uuid=/^[a-zA-Z0-9-]{32,64}$/,digest=/^[a-f0-9]{64}$/;
 const int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
+export const INDEPENDENT_RUN_ENGINE_GUARD='independent-run-v1';
+const runNonceOK=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
 export const SAFE_WAIT=['budget-wait','key-wait','quota-wait','job-active'];
 const waitReasonOK=x=>SAFE_WAIT.includes(x)||x==='stored-wait';
 function validRow(row){return row&&typeof row.text==='string'&&row.text.length<=100000}
@@ -12,17 +14,17 @@ const listOK=(xs,total)=>Array.isArray(xs)&&xs.every((x,i)=>int(x,0,total-1)&&(!
 function validOutput(o,i,ch){return o?.code==='chunk-complete'&&o.index===i&&typeof o.terminal==='boolean'&&typeof o.timed==='boolean'&&(o.wordTiming===null||o.wordTiming==='groq-verbose-json-v1')&&
   Array.isArray(o.segments)&&o.segments.length<=10000&&o.segments.every(validRow)&&JSON.stringify(o).length<=1_000_000;
 }
-export function newQueue({id,owner,fileKey,samples,model,lang,jobId,now=Date.now,previousJobs=[]}){
- const plan=planDurableQueue(samples);return {version:1,id,owner,fileKey,samples,model,lang,createdAt:now(),parts:plan.parts.map((_,i)=>({id:jobId(),phase:'new',outputs:[],pending:null,waitUntil:0,reason:null,...(previousJobs[i]?{previousJob:previousJobs[i]}:{})}))};
+export function newQueue({id,owner,fileKey,samples,model,lang,runNonce,jobId,now=Date.now,previousJobs=[]}){
+ const plan=planDurableQueue(samples);return {version:1,id,owner,fileKey,samples,model,lang,...(runNonce!==undefined?{runNonce}:{}),createdAt:now(),parts:plan.parts.map((_,i)=>({id:jobId(),phase:'new',outputs:[],pending:null,waitUntil:0,reason:null,...(previousJobs[i]?{previousJob:previousJobs[i]}:{})}))};
 }
-export function validateQueue(q,{id,owner,fileKey,samples,model,lang}){
- if(!q||q.version!==1||q.id!==id||q.owner!==owner||q.fileKey!==fileKey||q.samples!==samples||q.model!==model||q.lang!==lang||
+export function validateQueue(q,{id,owner,fileKey,samples,model,lang,runNonce}){
+ if(!q||q.version!==1||q.id!==id||q.owner!==owner||q.fileKey!==fileKey||q.samples!==samples||q.model!==model||q.lang!==lang||q.runNonce!==runNonce||runNonce!==undefined&&!runNonceOK(runNonce)||
  !digest.test(id)||!digest.test(owner)||!/^km1:[a-f0-9]{64}$/.test(fileKey)||!int(q.createdAt,1,Number.MAX_SAFE_INTEGER))throw Error('queue-journal-invalid');
  const plan=planDurableQueue(samples);
  if(!Array.isArray(q.parts)||q.parts.length!==plan.parts.length||new Set(q.parts.map(p=>p.id)).size!==q.parts.length)throw Error('queue-journal-invalid');
  for(let i=0;i<q.parts.length;i++){
   const p=q.parts[i],part=plan.parts[i],total=part.plan.chunks.length;
-  if(!p||!uuid.test(p.id)||p.progressiveBudget!==undefined&&(p.progressiveBudget!==true||!p.lane||['new'].includes(p.phase))||p.previousJob!==undefined&&(!uuid.test(p.previousJob)||p.previousJob===p.id)||p.localOnly!==undefined&&(p.localOnly!==true||p.phase!=='stopped'||p.reason!=='abandoned'||p.outputs?.length!==0||p.pending!==null)||!states.includes(p.phase)||!Array.isArray(p.outputs)||p.outputs.length>total||
+  if(!p||!uuid.test(p.id)||p.progressiveBudget!==undefined&&(p.progressiveBudget!==true||!p.lane||['new'].includes(p.phase))||p.previousJob!==undefined&&(runNonce!==undefined||!uuid.test(p.previousJob)||p.previousJob===p.id)||p.localOnly!==undefined&&(p.localOnly!==true||p.phase!=='stopped'||p.reason!=='abandoned'||p.outputs?.length!==0||p.pending!==null)||!states.includes(p.phase)||!Array.isArray(p.outputs)||p.outputs.length>total||
    !p.outputs.every((o,j)=>validOutput(o,j,part.plan.chunks[j])&&(p.lane||o.terminal===(j===total-1)))||
    !(p.pending===null||p.pending===p.outputs.length&&p.pending<total)||!int(p.waitUntil,0,Number.MAX_SAFE_INTEGER)||p.waitReason!==undefined&&(!waitReasonOK(p.waitReason)||p.phase!=='new'||!p.waitUntil)||
    (p.phase==='done'&&(p.outputs.length!==total||p.pending!==null))||
@@ -76,8 +78,8 @@ function markFunded(p,v,total){
  }else if(p.progressiveBudget===true)throw Error('queue-reconcile-required');
 }
 const waitText=k=>k==='budget'?'Chờ hạn mức an toàn của web':k==='key'?'Chờ khung giờ tiếp theo của khóa API':'Chờ lượt đang chạy';
-export async function runQueue({scope,load,save,jobId,call,prepareChunk=async()=>undefined,hashesFor,overlapsFor,parallelLimit=0,bytesFor,signal,progress=()=>{},partial=()=>{},now=Date.now,sleep=s=>new Promise(r=>setTimeout(r,s*1000))}){
- let q=await load();if(!q){q=newQueue({...scope,jobId,now});validateQueue(q,scope);await save(q)}const plan=validateQueue(q,scope);
+export async function runQueue({scope,load,save,create=save,jobId,call,prepareChunk=async()=>undefined,hashesFor,overlapsFor,parallelLimit=0,bytesFor,signal,progress=()=>{},partial=()=>{},now=Date.now,sleep=s=>new Promise(r=>setTimeout(r,s*1000))}){
+ let q=await load();if(!q){q=newQueue({...scope,jobId,now});validateQueue(q,scope);await create(q)}const plan=validateQueue(q,scope);
  const known=()=>q.parts.reduce((n,p)=>n+knownIndices(p).length,0),state=(msg)=>progress(msg,acknowledgedCoreSamples(plan,q.parts)/plan.samples);
  const persist=async()=>{validateQueue(q,scope);await save(structuredClone(q))};
  const view=()=>attemptReceipt(q,queueReview(plan,q.parts,'incomplete'),plan);
@@ -124,7 +126,7 @@ export async function runQueue({scope,load,save,jobId,call,prepareChunk=async()=
     if(!overlapsFor||parallelLimit<p.lane.limit)throw Error('queue-configuration-changed');
     overlaps=await overlapsFor(part);check(signal);if(!Array.isArray(overlaps)||overlaps.length!==total-1||overlaps.some(h=>!digest.test(h)))throw Error('queue-hashes');
    }
-   const manifest=new TextEncoder().encode(JSON.stringify({samples:part.to-part.from,hashes,...(p.previousJob?{previousJob:p.previousJob}:{}),...(p.lane?{parallel:p.lane.limit,overlaps,scheduler:'parked-slot-v1'}:{})}));
+   const manifest=new TextEncoder().encode(JSON.stringify({samples:part.to-part.from,hashes,...(p.previousJob?{previousJob:p.previousJob}:q.runNonce!==undefined?{independentRun:'v1'}:{}),...(p.lane?{parallel:p.lane.limit,overlaps,scheduler:'parked-slot-v1'}:{})}));
    for(;;){
     check(signal);p.phase='starting';await persist();state('Chuẩn bị phần '+(i+1)+' / '+plan.parts.length+'…');
     const a=await call(p.id,'start',manifest,0);
@@ -253,7 +255,7 @@ export function restartAllowed(q){
 // Each matching prior part gets its exact terminal predecessor; unused parts
 // have no predecessor. Stale/unknown/unverified states never create a run.
 export async function restartQueue({scope,old,proofFor,inspect,replace,jobId,now=Date.now}){
- const plan=validateQueue(old,scope);if(!restartAllowed(old))throw Error('queue-reconcile-required');
+ const plan=validateQueue(old,scope);if(old.runNonce!==undefined||!restartAllowed(old))throw Error('queue-reconcile-required');
  const previousJobs=[];
  for(let i=0;i<old.parts.length;i++){
   const p=old.parts[i],part=plan.parts[i];let prior=p.phase==='new'||p.localOnly?p.previousJob:null;
