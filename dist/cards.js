@@ -63,8 +63,8 @@ const starterDecks = [
       ["小さい","ちいさい","nhỏ","小さい店です。— Đó là một cửa hàng nhỏ."],
       ["新しい","あたらしい","mới","新しい本を買います。— Tôi mua một cuốn sách mới."],
       ["楽しい","たのしい","vui","日本語の勉強は楽しいです。— Học tiếng Nhật rất vui."],
-      ["おはようございます","","chào buổi sáng (lịch sự)"],
-      ["ありがとうございます","","xin cảm ơn (lịch sự)"]
+      ["おはようございます","","chào buổi sáng (lịch sự)","先生、おはようございます。— Em chào thầy/cô buổi sáng ạ."],
+      ["ありがとうございます","","xin cảm ơn (lịch sự)","手伝ってくれて、ありがとうございます。— Cảm ơn bạn đã giúp tôi."]
     ]
   }
 ];

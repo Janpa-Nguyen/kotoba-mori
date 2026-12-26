@@ -1,0 +1,8 @@
+Kotoba Mori image OCR
+
+Upstream Tesseract.js 7.0.0 and Tesseract.js-core 7.0.0, Apache-2.0, https://github.com/naptha/tesseract.js and https://github.com/naptha/tesseract.js-core. Unmodified official browser distribution, LSTM-only baseline WebAssembly core. Language models jpn, jpn_vert, eng, vie from tesseract-ocr/tessdata_best tag 4.1.0, Apache-2.0.
+https://github.com/tesseract-ocr/tessdata_best/tree/4.1.0
+
+Full upstream licenses are included in this directory. tesseract.min.js.NOTICE.txt and worker.min.js.NOTICE.txt are original notices extracted by upstream bundler. Additional bundled dependency copyright/license texts and exact source-lock versions follow BUNDLED-NOTICES.json. The OCR shell itself is original Kotoba code; it does not upload images.
+
+Native compiled dependencies of the upstream WASM core: see CORE-THIRD-PARTY.json and the corresponding core-* license files. Their exact gitlinks were read from Tesseract.js-core 7.0.0 gitHead acffef2b66eb44a31df297e11d905f4b39001068.

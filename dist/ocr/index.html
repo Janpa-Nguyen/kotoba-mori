@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark"><meta name="theme-color" content="#32654c">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Quét câu hỏi · Kotoba Mori</title>
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/ocr/ocr.css">
+<script src="/ocr/ocr.js" defer></script>
+<script src="/updates.js" defer></script>
+</head>
+<body>
+<header class="topbar"><a class="brand" href="/#home" aria-label="Kotoba Mori, về bàn học"><span class="mark" lang="ja">森</span><span>Kotoba <b>Mori</b></span></a><a class="back" href="/#home">← Bàn học</a></header>
+<main>
+<noscript><p class="status" data-state="error">Cần JavaScript để nhận diện ảnh trên thiết bị.</p></noscript>
+<div class="page-heading"><h1>Quét câu hỏi</h1><div class="privacy-tools"><span class="private"><span class="dot" aria-hidden="true"></span> Cục bộ mặc định</span><details class="ocr-info"><summary aria-label="Thông tin OCR" title="Thông tin OCR"><span aria-hidden="true">?</span></summary><div class="ocr-info-panel"><p>OCR cục bộ không gửi ảnh. AI trực tuyến chỉ gửi vùng chọn khi bạn xác nhận.</p><p>OCR có thể sai chữ tay, công thức, furigana. Tin cậy không phải độ chính xác. Đề trộn: chọn ngôn ngữ chính.</p><a href="/ocr/licenses/NOTICE.txt">Giấy phép OCR</a></div></details></div></div>
+<div class="workspace">
+<section class="panel image-panel" aria-labelledby="imageTitle">
+<header class="panel-head"><h2 id="imageTitle">Ảnh câu hỏi</h2><button id="imageClear" type="button" class="quiet" hidden>Xóa ảnh</button></header>
+<div id="dropZone" class="drop-zone" tabindex="0" aria-label="Thả hoặc dán ảnh câu hỏi" aria-describedby="fileHelp">
+<div class="drop-symbol" aria-hidden="true"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="6" width="22" height="20" rx="3"/><path d="m5 22 7-8 5 5 4-4 6 7"/><circle cx="21" cy="12" r="1.8"/></svg></div>
+<p><strong>Dán hoặc thả ảnh</strong></p><div class="pick-actions"><button id="pickBtn" type="button" class="primary" disabled>Chọn ảnh</button><button id="pasteBtn" type="button" disabled>Dán ảnh</button></div>
+<p class="subtle" id="fileHelp">Ctrl + V · PNG, JPG, WebP · tối đa 20 MB</p>
+</div>
+<input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" aria-label="Chọn tệp ảnh câu hỏi" hidden>
+<div id="imageWorkspace" hidden>
+<div class="file-row"><span id="imageInfo" class="subtle" aria-live="polite"></span><button id="replaceBtn" type="button" class="quiet">Đổi ảnh</button></div>
+<div class="crop-tools" aria-label="Công cụ vùng cắt">
+<div class="group mode" role="group" aria-label="Thao tác trên ảnh"><button type="button" id="cropMode" aria-pressed="true">Cắt</button><button type="button" id="panMode" aria-pressed="false">Di chuyển</button></div>
+<div class="group zoom" role="group" aria-label="Thu phóng"><button id="zoomOut" type="button" aria-label="Thu nhỏ">−</button><button id="zoomFit" type="button" aria-label="Vừa khung">100%</button><button id="zoomIn" type="button" aria-label="Phóng to">+</button></div>
+<button id="fullCrop" type="button" class="quiet">Toàn ảnh</button></div>
+<div id="previewScroll" class="preview-scroll" aria-label="Ảnh gốc có thể cuộn"><div id="previewSurface" class="preview-surface" role="img" aria-label="Ảnh câu hỏi, kéo để chọn vùng cắt" tabindex="0" aria-describedby="cropHint"><img id="previewImage" alt="Ảnh câu hỏi đã chọn" draggable="false"><div id="cropBox" class="crop-box" aria-hidden="true"><i></i></div></div></div>
+<div class="crop-meta"><span id="cropHint">Kéo khung quanh câu cần nhận diện.</span><span id="cropDims">—</span></div>
+<details id="preciseCrop" class="precision"><summary>Chỉnh vùng cắt bằng số (px)</summary><div class="crop-inputs"><label>X<input type="number" id="cropX" min="0" step="1" inputmode="numeric"></label><label>Y<input type="number" id="cropY" min="0" step="1" inputmode="numeric"></label><label>Rộng<input type="number" id="cropW" min="1" step="1" inputmode="numeric"></label><label>Cao<input type="number" id="cropH" min="1" step="1" inputmode="numeric"></label></div><button id="applyCrop" class="quiet" type="button">Áp dụng</button></details>
+</div>
+</section>
+<section class="panel result-panel" aria-labelledby="resultTitle">
+<header class="panel-head"><h2 id="resultTitle">Văn bản nhận diện</h2><button id="copy" class="subtle-button" type="button" disabled><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="6" y="6" width="11" height="11" rx="2"/><path d="M4 14H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg> Sao chép</button></header>
+<div class="model-row"><label for="lang">Ngôn ngữ</label><select id="lang"><option value="jpn">Tiếng Nhật</option><option value="jpn_vert">Tiếng Nhật (chữ dọc)</option><option value="eng">Tiếng Anh</option><option value="vie">Tiếng Việt</option><option value="jpn+eng">Nhật + Anh</option><option value="jpn+vie+eng">Nhật + Việt + Anh</option></select></div>
+<div class="model-row"><label for="layout">Bố cục chữ</label><select id="layout"><option value="6">Một khối câu hỏi</option><option value="3">Nhiều khối</option><option value="7">Một dòng</option><option value="5" hidden>Chữ dọc</option></select></div>
+<div class="model-row"><label for="photoMode">Chất lượng ảnh</label><select id="photoMode"><option value="auto">Tự động</option><option value="photo">Ảnh chụp mờ, nghiêng</option><option value="original">Ảnh gốc</option></select></div><div class="run-row"><button id="recognize" class="primary" type="button" disabled>Nhận diện vùng chọn</button><button id="recognizeAi" type="button" class="quiet" disabled title="Gemini Flash-Lite · cần xác nhận gửi vùng chọn">AI trực tuyến</button><button id="visionPrevious" type="button" class="quiet" hidden>Bản trước</button><button id="cancel" class="quiet" type="button" hidden>Hủy</button></div>
+<div id="status" role="status" aria-live="polite" class="status" data-state="idle">Đang mở công cụ…</div><progress id="progress" max="1" hidden aria-label="Tiến trình nhận diện"></progress>
+<label for="result" class="sr-only">Chỉnh sửa văn bản nhận diện</label><textarea id="result" lang="ja" placeholder="Văn bản hiện ở đây. Bạn có thể sửa trước khi sao chép." spellcheck="false" aria-describedby="recognitionNote"></textarea>
+<div class="result-foot"><span id="count">0 ký tự</span><label class="normalize" id="normalizeWrap" title="Bỏ chọn để xem nguyên văn OCR" hidden><input id="normalizeJP" type="checkbox" checked> Gọn khoảng trắng Nhật</label><span id="recognitionNote">Đối chiếu chữ, số và ký hiệu với ảnh.</span></div>
+</section>
+</div>
+<dialog id="visionEligibilityDialog" aria-labelledby="visionEligibilityTitle"><h2 id="visionEligibilityTitle">Điều kiện dùng AI trực tuyến</h2><p>Gemini chỉ dành cho người từ 18 tuổi tại Việt Nam. Vui lòng khai báo đúng độ tuổi.</p><fieldset class="vision-age-options"><legend>Độ tuổi của bạn</legend><label class="vision-crop-confirm"><input id="visionEligibilityAdult" type="radio" name="visionAgeDeclaration" value="18-plus"> Từ 18 tuổi trở lên</label><label class="vision-crop-confirm"><input id="visionEligibilityMinor" type="radio" name="visionAgeDeclaration" value="under18"> Dưới 18 tuổi</label></fieldset><p>Ở gói miễn phí, Google có thể dùng ảnh và kết quả để cải thiện dịch vụ; người đánh giá có thể xem. Không gửi nội dung cá nhân, bí mật hoặc nhạy cảm.</p><label class="vision-crop-confirm"><input id="visionEligibilityTerms" type="checkbox" disabled> <span>Tôi đang ở Việt Nam và đồng ý <a href="https://aistudio.google.com/docs/terms#unpaid-services" target="_blank" rel="noopener noreferrer">điều khoản dữ liệu miễn phí</a> của Google Gemini.</span></label><div class="vision-dialog-actions"><button id="visionEligibilityNo" class="quiet" type="button" autofocus>Dùng OCR cục bộ</button><button id="visionEligibilityYes" class="primary" type="button" disabled>Xác nhận</button></div></dialog>
+<dialog id="visionConsent" aria-labelledby="visionConsentTitle"><h2 id="visionConsentTitle">Gửi vùng chọn đến Google Gemini?</h2><p id="visionConsentSize"></p><p id="visionEligibility" hidden>AI dành cho người từ 18 tuổi tại Việt Nam.</p><p>Gemini 3.5 Flash-Lite nhận vùng bạn chọn (toàn ảnh nếu chưa cắt). Ở gói miễn phí, Google có thể dùng ảnh và kết quả để cải thiện dịch vụ; người đánh giá có thể xem. Không gửi nội dung cá nhân, bí mật hoặc nhạy cảm. <a href="https://aistudio.google.com/docs/terms#unpaid-services" target="_blank" rel="noopener noreferrer">Điều khoản dữ liệu</a>.</p><p id="visionConsentReplace" hidden>Kết quả mới sẽ thay bản đang xem. Bạn vẫn có thể mở “Bản trước”.</p><label class="vision-crop-confirm"><input id="visionNonSensitive" type="checkbox"> Tôi có quyền chia sẻ vùng chọn và xác nhận không chứa thông tin cá nhân, bí mật hoặc nhạy cảm.</label><div class="vision-dialog-actions"><button id="visionNo" class="quiet" type="button" autofocus>Không gửi</button><button id="visionYes" class="primary" type="button" disabled>Gửi vùng chọn</button></div></dialog>
+</main>
+</body></html>

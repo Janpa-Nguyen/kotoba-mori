@@ -63,12 +63,14 @@ function drawGuide(animate) {
 }
 
 function stepGuide(offset) {
+  if (!guidePaths.length) return;
   stopGuide();
   guideIndex = Math.max(0, Math.min(guidePaths.length - 1, guideIndex + offset));
   drawGuide(true);
 }
 
 function playGuide() {
+  if (!guidePaths.length) return;
   stopGuide();
   guidePlaying = true;
   strokePlay.textContent = "Dừng";
@@ -96,9 +98,119 @@ function chooseGuideGlyph(glyph) {
   } else playGuide();
 }
 
-function openStrokeGuide(text) {
+// Word mode uses grapheme positions; unlike the legacy picker, do not deduplicate.
+const orderedStrokePanel = document.getElementById("km-stroke-sequence");
+const strokeChips = document.getElementById("km-stroke-chips");
+const priorGlyph = document.getElementById("km-stroke-glyph-prev");
+const nextGlyph = document.getElementById("km-stroke-glyph-next");
+const orderedStatus = document.getElementById("km-stroke-unit-status");
+const strokeTitle = document.getElementById("stroke-title");
+const strokeTip = strokeDialog.querySelector(".stroke-tip");
+const strokeParts = [...strokeDialog.querySelectorAll(".writing-layout,.writing-actions,.stroke-controls")];
+let orderedGlyphs = [], orderedIndex = 0, orderedOpener = null;
+function wordGraphemes(text) {
+  const nfc = text.normalize("NFC");
+  if (typeof Intl.Segmenter === "function") {
+    return Array.from(new Intl.Segmenter("ja", {granularity:"grapheme"}).segment(nfc), row => row.segment);
+  }
+  return Array.from(nfc).reduce((out,glyph) => {
+    if (out.length && /\p{M}/u.test(glyph)) out[out.length-1] += glyph; else out.push(glyph);
+    return out;
+  }, []);
+}
+function describeWordGlyph(glyph) {
+  const supported = Object.hasOwn(strokeData, glyph) && Array.isArray(strokeData[glyph]) && strokeData[glyph].length > 0;
+  if (/^[\p{Z}\s]+$/u.test(glyph)) return {glyph, supported:false,label:"Khoảng trắng",note:"Khoảng trắng, không có nét viết."};
+  if (/^[々〻ゝゞヽヾ]$/u.test(glyph)) return {glyph,supported,label:glyph,
+    note:supported ? "Nét viết của dấu lặp (không phải nét của chữ đứng trước)." : "Chưa có nét mẫu cho dấu lặp này; không dùng nét chữ trước thay thế."};
+  if (glyph === "ー") return {glyph,supported,label:glyph,
+    note:supported ? "Dấu kéo dài âm." : "Dấu kéo dài âm; chưa có nét mẫu cho dấu này."};
+  if (/^[\p{P}]+$/u.test(glyph)) return {glyph,supported:false,label:glyph,note:"Dấu câu, không luyện như chữ Nhật."};
+  return {glyph,supported,label:glyph,note:supported ? "Nét mẫu từ KanjiVG." :
+    /\p{M}/u.test(glyph) ? "Chưa có nét mẫu cho đúng tổ hợp chữ và dấu này." : "Chưa có dữ liệu thứ tự nét cho ký tự này."};
+}
+function chooseOrderedGlyph(index, focus = false) {
+  const item = orderedGlyphs[index];
+  if (!item) return;
+  orderedIndex = index;
+  const chips = [...strokeChips.querySelectorAll("button")];
+  chips.forEach((chip, i) => chip.setAttribute("aria-pressed", String(i === index)));
+  priorGlyph.disabled = index <= 0;
+  nextGlyph.disabled = index >= orderedGlyphs.length - 1;
+  orderedStatus.textContent = "Ký tự "+(index+1)+"/"+orderedGlyphs.length+" · "+item.label+". "+item.note;
+  for (const element of strokeParts) element.hidden = !item.supported;
+  if (item.supported) {
+    chooseGuideGlyph(item.glyph);
+  } else {
+    stopGuide(); guidePaths = []; guideIndex = -1;
+    strokePreview.replaceChildren();
+    strokeCount.textContent = "";
+    strokePrevious.disabled = strokeNext.disabled = true;
+    resetPractice();
+  }
+  if (focus) chips[index]?.focus();
+}
+function openOrderedStrokeGuide(text, opener) {
+  const glyphs = wordGraphemes(text).map(describeWordGlyph);
+  if (!glyphs.length) return;
+  orderedGlyphs = glyphs;
+  orderedOpener = opener || null;
+  orderedStrokePanel.hidden = false;
+  strokeTitle.textContent = "Cách viết từ";
+  strokeTip.textContent = "Chọn từng ký tự theo thứ tự. Xem nét mẫu hoặc tự luyện viết; không tính điểm.";
+  document.getElementById("km-stroke-term").textContent = text;
+  document.getElementById("stroke-select-label").hidden = true;
+  strokeChips.replaceChildren(...glyphs.map((item,index) => {
+    const li = document.createElement("li");
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "km-stroke-chip";
+    chip.dataset.kmGlyphIndex = String(index);
+    chip.dataset.hasStrokes = String(item.supported);
+    chip.setAttribute("aria-label", "Ký tự "+(index+1)+" trên "+glyphs.length+": "+item.label+(item.supported?"":", không có nét mẫu"));
+    const order = document.createElement("small");
+    order.textContent = index+1;
+    order.setAttribute("aria-hidden","true");
+    const glyph = document.createElement("span");
+    glyph.textContent = /^\s+$/u.test(item.glyph) ? "␣" : item.glyph;
+    glyph.lang = "ja";
+    chip.append(order,glyph);li.append(chip);
+    return li;
+  }));
+  strokeDialog.showModal();
+  chooseOrderedGlyph(0);
+}
+strokeChips.addEventListener("click", event => {
+  const pick = event.target.closest("[data-km-glyph-index]");
+  if (pick) chooseOrderedGlyph(Number(pick.dataset.kmGlyphIndex));
+});
+strokeChips.addEventListener("keydown", event => {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  const pick = event.target.closest("[data-km-glyph-index]");
+  if (!pick) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const next = Math.min(orderedGlyphs.length-1,Math.max(0,Number(pick.dataset.kmGlyphIndex)+(event.key==="ArrowRight"?1:-1)));
+  chooseOrderedGlyph(next,true);
+});
+priorGlyph.onclick = () => chooseOrderedGlyph(orderedIndex-1, true);
+nextGlyph.onclick = () => chooseOrderedGlyph(orderedIndex+1, true);
+function openStrokeGuide(text, {ordered = false, opener = null} = {}) {
+  if (typeof text !== "string" || strokeDialog.open) return;
+  if (ordered) {
+    if (!text.length) return;
+    window.KM_AUDIO?.stop();
+    return openOrderedStrokeGuide(text, opener);
+  }
   const glyphs = writableGlyphs(text);
-  if (!glyphs.length || strokeDialog.open) return;
+  if (!glyphs.length) return;
+  window.KM_AUDIO?.stop();
+  orderedGlyphs = [];
+  orderedOpener = null;
+  orderedStrokePanel.hidden = true;
+  strokeTitle.textContent = "Tập viết từng nét";
+  strokeTip.textContent = "Xem thứ tự nét ở bên trái, rồi tập viết trên bảng bên phải hoặc trên giấy ô ly.";
+  for (const element of strokeParts) element.hidden = false;
   strokeSelect.replaceChildren(...glyphs.map(glyph => new Option(glyph, glyph)));
   document.getElementById("stroke-select-label").hidden = glyphs.length === 1;
   strokeDialog.showModal();
@@ -106,7 +218,11 @@ function openStrokeGuide(text) {
 }
 
 document.getElementById("close-strokes").onclick = () => strokeDialog.close();
-strokeDialog.addEventListener("close", stopGuide);
+strokeDialog.addEventListener("close", () => {
+  stopGuide();
+  if (orderedOpener?.isConnected) orderedOpener.focus();
+  orderedOpener = null;
+});
 strokeSelect.onchange = () => chooseGuideGlyph(strokeSelect.value);
 strokePrevious.onclick = () => stepGuide(-1);
 strokeNext.onclick = () => stepGuide(1);

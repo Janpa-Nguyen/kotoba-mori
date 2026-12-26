@@ -16,3 +16,11 @@ playwright-report/
 test-results/
 .DS_Store
 Thumbs.db
+.vercel/
+private-inputs/
+release-inputs/
+*.pfx
+*.p12
+*-owner-receipt.json
+*-ledger-owner*.py
+*-ledger-migrate*.py

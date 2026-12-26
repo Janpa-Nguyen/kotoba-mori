@@ -1,0 +1,146 @@
+[
+  {
+    "name": "leptonica",
+    "source_repo": "https://github.com/DanBloomberg/leptonica.git",
+    "revision": "4af068b56a9674da915debea4ed7e1b9885b17e8",
+    "files": [
+      {
+        "path": "core-leptonica-leptonica-license.txt.txt",
+        "url": "https://raw.githubusercontent.com/DanBloomberg/leptonica/4af068b56a9674da915debea4ed7e1b9885b17e8/leptonica-license.txt",
+        "sha256": "87829abb5bbb00b55a107365da89e9a33f86c4250169e5a1e5588505be7d5806"
+      }
+    ],
+    "errors": []
+  },
+  {
+    "name": "libjpeg",
+    "source_repo": "https://github.com/LuaDist/libjpeg.git",
+    "revision": "6c0fcb8ddee365e7abc4d332662b06900612e923",
+    "files": [
+      {
+        "path": "core-libjpeg-README.txt",
+        "url": "https://raw.githubusercontent.com/LuaDist/libjpeg/6c0fcb8ddee365e7abc4d332662b06900612e923/README",
+        "sha256": "c791da525733040e622ed257c7b096b8f5191b332604ead0c6bc2b54cbd8e0d1"
+      }
+    ],
+    "errors": [
+      {
+        "filename": "LICENSE",
+        "error": "HTTP Error 404: Not Found"
+      }
+    ]
+  },
+  {
+    "name": "giflib",
+    "source_repo": "https://github.com/mirrorer/giflib.git",
+    "revision": "fa37672085ce4b3d62c51627ab3c8cf2dda8009a",
+    "files": [
+      {
+        "path": "core-giflib-COPYING.txt",
+        "url": "https://raw.githubusercontent.com/mirrorer/giflib/fa37672085ce4b3d62c51627ab3c8cf2dda8009a/COPYING",
+        "sha256": "0c9b7990ecdca88b676db232c226548ac408b279f550d424d996f0d83591dd8e"
+      }
+    ],
+    "errors": []
+  },
+  {
+    "name": "libpng",
+    "source_repo": "https://github.com/glennrp/libpng.git",
+    "revision": "a37d4836519517bdce6cb9d956092321eca3e73b",
+    "files": [
+      {
+        "path": "core-libpng-LICENSE.txt",
+        "url": "https://raw.githubusercontent.com/glennrp/libpng/a37d4836519517bdce6cb9d956092321eca3e73b/LICENSE",
+        "sha256": "33ba4e187d8b0c8d7ab2bc2e522bb095219e03089e9aa0122b4fb9eb2b7de82b"
+      }
+    ],
+    "errors": []
+  },
+  {
+    "name": "libtiff",
+    "source_repo": "https://gitlab.com/libtiff/libtiff.git",
+    "revision": "b51bb157123264e26d34c09cc673d213aea61fc7",
+    "files": [
+      {
+        "path": "core-libtiff-COPYRIGHT.txt",
+        "url": "https://gitlab.com/libtiff/libtiff/-/raw/b51bb157123264e26d34c09cc673d213aea61fc7/COPYRIGHT",
+        "sha256": "fbd6fed7938541d2c809c0826225fc85e551fdbfa8732b10f0c87e0847acafd7"
+      }
+    ],
+    "errors": [
+      {
+        "filename": "LICENSE.md",
+        "error": "HTTP Error 404: Not Found"
+      }
+    ]
+  },
+  {
+    "name": "libwebp",
+    "source_repo": "https://github.com/webmproject/libwebp.git",
+    "revision": "20ef03ee351d4ff03fc5ff3ec4804a879d1b9d5c",
+    "files": [
+      {
+        "path": "core-libwebp-COPYING.txt",
+        "url": "https://raw.githubusercontent.com/webmproject/libwebp/20ef03ee351d4ff03fc5ff3ec4804a879d1b9d5c/COPYING",
+        "sha256": "5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf"
+      },
+      {
+        "path": "core-libwebp-PATENTS.txt",
+        "url": "https://raw.githubusercontent.com/webmproject/libwebp/20ef03ee351d4ff03fc5ff3ec4804a879d1b9d5c/PATENTS",
+        "sha256": "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c"
+      }
+    ],
+    "errors": []
+  },
+  {
+    "name": "zlib",
+    "source_repo": "https://github.com/madler/zlib.git",
+    "revision": "21767c654d31d2dccdde4330529775c6c5fd5389",
+    "files": [
+      {
+        "path": "core-zlib-LICENSE-from-zlib.h.txt",
+        "url": "https://raw.githubusercontent.com/madler/zlib/21767c654d31d2dccdde4330529775c6c5fd5389/zlib.h",
+        "upstream_file_sha256": "045cf777c6c9109b28ddcf3a413c5ca15e39fc513c13ef87bd9a3132a59d1b51",
+        "sha256": "918799ecdb978d256263a2e6e5f24706d8817e642b3555aa9024406172bfc348",
+        "extracted": "exact license comment from upstream header"
+      }
+    ],
+    "errors": [
+      {
+        "filename": "LICENSE",
+        "error": "HTTP Error 404: Not Found"
+      }
+    ]
+  },
+  {
+    "name": "tesseract",
+    "source_repo": "https://github.com/Balearica/tesseract.git",
+    "revision": "2a9c1c49c360462733c386d2a44fcd22c4e21411",
+    "files": [
+      {
+        "path": "core-tesseract-LICENSE.txt",
+        "url": "https://raw.githubusercontent.com/Balearica/tesseract/2a9c1c49c360462733c386d2a44fcd22c4e21411/LICENSE",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      }
+    ],
+    "errors": [
+      {
+        "filename": "NOTICE",
+        "error": "HTTP Error 404: Not Found"
+      }
+    ]
+  },
+  {
+    "name": "openlibm",
+    "source_repo": "https://github.com/JuliaMath/openlibm.git",
+    "revision": "ae2d91698508701c83cab83714d42a1146dccf85",
+    "files": [
+      {
+        "path": "core-openlibm-LICENSE.md.txt",
+        "url": "https://raw.githubusercontent.com/JuliaMath/openlibm/ae2d91698508701c83cab83714d42a1146dccf85/LICENSE.md",
+        "sha256": "b1843fbf5b03f519a5f0a44fce751bdd1022ae7148614923f9d6293e17a18b17"
+      }
+    ],
+    "errors": []
+  }
+]

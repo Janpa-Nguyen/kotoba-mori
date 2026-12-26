@@ -1,0 +1,35 @@
+/* Floating selection lookup. Uses the transcript's own typography and theme. */
+.jp-lookup[hidden],.jp-lookup [hidden]{display:none!important}
+.jp-lookup{position:fixed;z-index:80;inset-inline-end:clamp(12px,3vw,36px);bottom:24px;width:min(370px,calc(100vw - 24px));max-height:min(520px,calc(100dvh - 44px));display:flex;flex-direction:column;border:1px solid #b5c9bd;border-radius:18px;box-shadow:0 14px 42px rgba(20,51,39,.22);background:#fcfdf9;color:#173b32;overflow:hidden;font-family:inherit;text-align:start}
+.jp-lookup[data-placement="top"]{top:18px;bottom:auto}
+.jp-lookup-head{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid #dbe5dd;gap:8px}
+.jp-lookup-head h2{font-size:15px;line-height:1.35;font-weight:800;margin:0;display:flex;align-items:center;gap:9px;color:inherit}
+.jp-lookup-head h2 span{font-size:10px;font-weight:900;letter-spacing:.1em;border-radius:7px;background:#173b32;color:white;padding:6px 7px}
+.jp-lookup-head button{flex:0 0 35px;width:35px;height:35px;border:0;border-radius:10px;background:#eaf1e8;color:#274239;font-size:23px;line-height:1;cursor:pointer}
+.jp-lookup-scroll{overflow:auto;overscroll-behavior:contain;padding:3px 16px 6px;min-height:0}
+.jp-lookup-block{padding:12px 0 10px;border-bottom:1px solid #e0e8de}
+.jp-lookup-block:last-child{border-bottom:0}
+.jp-lookup .jp-lookup-key{font-size:10px;font-weight:800;letter-spacing:.095em;color:#496859;margin:0 0 6px}
+.jp-lookup .jp-lookup-source,.jp-lookup .jp-lookup-reading,.jp-lookup .jp-lookup-translation{color:inherit;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;user-select:text;-webkit-user-select:text}
+.jp-lookup-source{font-size:15px}.jp-lookup-reading{font-size:19px;font-weight:650;color:#185040!important}
+.jp-lookup-translation{font-size:15px;font-weight:570}
+.jp-lookup .jp-lookup-note{color:#4c685b;font-size:11.5px;line-height:1.45;margin:5px 0 0}
+.jp-lookup .jp-lookup-cta{padding:9px 13px;border:0;background:#256148;color:#fff;border-radius:9px;font-weight:750;font-size:12px;line-height:1.45;margin-top:9px;cursor:pointer}
+.jp-lookup button:focus-visible,.jp-lookup a:focus-visible{outline:3px solid #e0ad43;outline-offset:2px}
+.jp-lookup-foot{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:8px 16px;background:#edf4ec;color:#3d6050;font-size:11px;font-weight:600;border-top:1px solid #e0e8de}
+.jp-lookup-foot a{color:inherit;text-decoration:underline;white-space:nowrap}
+html[data-theme="dark"] .jp-lookup{background:#182b24;color:#edf5eb;border-color:#58796a;box-shadow:0 14px 42px #0008}
+html[data-theme="dark"] .jp-lookup-head,html[data-theme="dark"] .jp-lookup-block{border-color:#395248}
+html[data-theme="dark"] .jp-lookup-head h2 span{background:#9ad4af;color:#183528}
+html[data-theme="dark"] .jp-lookup-head button{background:#304d3e;color:#edf5eb}
+html[data-theme="dark"] .jp-lookup .jp-lookup-key,html[data-theme="dark"] .jp-lookup .jp-lookup-note{color:#b0cbb8}
+html[data-theme="dark"] .jp-lookup-reading{color:#aee6c1!important}
+html[data-theme="dark"] .jp-lookup .jp-lookup-cta{background:#a8d9b3;color:#173c28}
+html[data-theme="dark"] .jp-lookup-foot{background:#243c30;border-color:#395248;color:#c4e0ce}
+@media(max-width:600px){
+ .jp-lookup{inset-inline:8px;width:auto;bottom:max(8px,env(safe-area-inset-bottom));max-height:min(49dvh,440px);border-radius:16px;z-index:120}
+ .jp-lookup[data-placement="top"]{top:max(8px,env(safe-area-inset-top));bottom:auto}
+ .jp-lookup-head{padding:9px 12px}.jp-lookup-scroll{padding:2px 12px 4px}
+ .jp-lookup-block{padding:9px 0 8px}.jp-lookup-foot{padding:7px 12px}
+ .jp-lookup-head button,.jp-lookup .jp-lookup-cta{min-height:44px}
+}

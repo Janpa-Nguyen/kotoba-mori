@@ -1,0 +1,1 @@
+window.KOTOBA_MORI_AUTH_SETTINGS={firebase:{projectId:'YOUR_FIREBASE_PROJECT',authDomain:'YOUR_FIREBASE_PROJECT.firebaseapp.com',apiKey:'YOUR_PUBLIC_FIREBASE_WEB_API_KEY'}};

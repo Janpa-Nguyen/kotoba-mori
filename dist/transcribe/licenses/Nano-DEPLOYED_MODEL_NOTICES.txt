@@ -1,0 +1,27 @@
+tstt models: attribution and licence
+====================================
+
+ctc_small.q8.tstt and accurate.q8.tstt.* are converted (int8-quantized) versions of NVIDIA's NeMo speech
+recognition checkpoints. cohere_nano.q4.tstt.* is a converted (4-bit) version of Cohere's Transcribe 2
+Nano checkpoint. The models are NVIDIA's and Cohere's work; tstt only converts and runs them.
+
+  ctc_small.q8.tstt   nvidia/stt_en_conformer_ctc_small
+                      https://huggingface.co/nvidia/stt_en_conformer_ctc_small
+  accurate.q8.tstt.*  nvidia/parakeet-tdt_ctc-110m
+                      https://huggingface.co/nvidia/parakeet-tdt_ctc-110m
+
+Both checkpoints are published by NVIDIA under the Creative Commons Attribution 4.0 International licence
+(CC-BY-4.0), https://creativecommons.org/licenses/by/4.0/ , as stated on their model cards.
+
+Changes made: the weights were converted to the .tstt format with tools/convert.py of
+https://github.com/spelabs-ai/tstt (layer norms folded into the following linear layers, weights quantized
+to int8 per output channel; accurate.q8.tstt split into <= 24 MiB chunks with web/tools/split_model.py).
+NVIDIA does not endorse tstt.
+
+  cohere_nano.q4.tstt.*  CohereLabs/cohere-transcribe-2.0-nano
+                         https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano
+Published by Cohere under the Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0 .
+Changes made: converted to the .tstt format with tools/convert_cohere.py (BatchNorm and scale folds, the
+encoder bridge fused into the decoder cross-attention, weights quantized to 4-bit in groups of 32, the tied
+embedding to int8), then split into <= 24 MiB chunks with web/tools/split_model.py. Cohere does not
+endorse tstt.

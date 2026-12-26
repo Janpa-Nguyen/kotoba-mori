@@ -1,0 +1,12 @@
+{
+  "version": 3,
+  "routes": [
+    {
+      "src": "^/transcribe/?$",
+      "dest": "/transcribe/index.html"
+    },
+    {
+      "handle": "filesystem"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "runtime": "nodejs24.x",
+  "handler": "api/groq-pilot.mjs",
+  "launcherType": "Nodejs",
+  "maxDuration": 120,
+  "shouldAddHelpers": false,
+  "useWebApi": true
+}

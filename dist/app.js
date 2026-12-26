@@ -5,7 +5,7 @@ const minute = 60000;
 const day = 1440 * minute;
 const ratings = ["Quên", "Khó", "Nhớ", "Dễ"];
 const repeatAfterCards = [3, 6];
-const titles = {home: "Học hôm nay", learn: "Buổi học", progress: "Tiến độ", context: "Thực hành ngữ cảnh", settings: "Cài đặt", classic: "Tổng quan cũ", kanji: "Kanji", review: "Ôn tập", cards: "Thư viện thẻ", practice: "Luyện tập", memory: "Bản đồ trí nhớ", flow: "Lộ trình học", studio: "Learning Studio"};
+const titles = {shadowing:"Luyện nhại", home: "Học hôm nay", learn: "Buổi học", progress: "Tiến độ", context: "Thực hành ngữ cảnh", settings: "Cài đặt", classic: "Tổng quan cũ", kanji: "Kanji", "kanji-n4": "Kanji N4", review: "Ôn tập", cards: "Thư viện thẻ", practice: "Luyện tập", memory: "Bản đồ trí nhớ", flow: "Lộ trình học", studio: "Learning Studio"};
 const byId = id => document.getElementById(id);
 const view = byId("view");
 const editor = byId("editor");
@@ -208,7 +208,7 @@ function renderStudyHistory() {
   if(!c){byId("study-history-dialog").close();return;}
   const result=r.rating!==undefined?ratings[r.rating]:r.ok===undefined?"Đã xem":r.ok?"Đã nhớ / đúng":"Chưa nhớ / sai";
   byId("study-history-position").textContent=`${index+1} / ${rows.length} · ${result}`;
-  byId("study-history-face").innerHTML=`<span class="eyebrow">${escapeText(data.decks.find(d=>d.id===c.deck)?.name||"Thẻ")}</span><div class="history-glyph" lang="ja">${escapeText(c.jp)}</div>${c.reading?`<p class="subtle" lang="ja">${escapeText(c.reading)}</p>`:""}<p class="history-meaning">${escapeText(c.vi)}</p>${c.example?`<p class="history-example">${escapeText(c.example)}</p>`:""}${r.selected?`<p class="help">Bạn đã trả lời: ${escapeText(r.selected)}</p>`:""}<div class="history-tools">${c.deck!==grammarDeck.id?`<button class="quiet" data-history-audio="${c.id}">Nghe tiếng Nhật</button>`:""}</div>`;
+  byId("study-history-face").innerHTML=`<span class="eyebrow">${escapeText(data.decks.find(d=>d.id===c.deck)?.name||"Thẻ")}</span><div class="history-glyph" lang="ja">${escapeText(c.jp)}</div>${c.reading?`<p class="subtle" lang="ja">${escapeText(c.reading)}</p>`:""}<p class="history-meaning">${escapeText(c.vi)}</p>${c.example?`<p class="history-example">${escapeText(c.example)}</p>`:""}${r.selected?`<p class="help">Bạn đã trả lời: ${escapeText(r.selected)}</p>`:""}${kmWordTools.controls(c)}`;
   byId("history-older").disabled=index===0;
   byId("history-newer").textContent=index===rows.length-1?"Về thẻ đang học →":"Thẻ sau →";
 }
@@ -257,15 +257,15 @@ function renderHome() {
     <div class="dashboard-grid">
       <section class="hero">
         <div class="hero-content">
-          <span class="eyebrow hero-kicker"><i></i> MỘT CHÚT MỖI NGÀY</span>
-          <h2>Nuôi dưỡng<br>tiếng Nhật.</h2>
-          <p>Mỗi từ là một bước tiến nhỏ. Dành vài phút để tiếp tục hành trình của bạn.</p>
+          
+          <h2>Ôn tập</h2>
+          
           <button class="primary" data-study="">Bắt đầu ôn tập <span aria-hidden="true">→</span></button>
         </div>
         <div class="art" aria-hidden="true" lang="ja"><div class="art-sun"></div><div class="art-orbit"></div><span class="art-card one"><small>HIRAGANA</small>あ<span>·</span></span><span class="art-card two"><small>KANJI</small>日<span>にち</span></span><span class="art-label">日本語 · 毎日</span></div>
       </section>
       <section class="panel goal-panel">
-        <div class="section-head"><div><span class="eyebrow">NHỊP HỌC HÔM NAY</span><h3>Mục tiêu ngày</h3></div><select id="daily-goal" aria-label="Mục tiêu số lượt đánh giá mỗi ngày">${[10,20,30,50].map(n=>`<option value="${n}"${n===dailyGoal?" selected":""}>${n} lượt</option>`).join("")}</select></div>
+        <div class="section-head"><div><h3>Mục tiêu ngày</h3></div><select id="daily-goal" aria-label="Mục tiêu số lượt đánh giá mỗi ngày">${[10,20,30,50].map(n=>`<option value="${n}"${n===dailyGoal?" selected":""}>${n} lượt</option>`).join("")}</select></div>
         <div class="goal-body"><div class="goal-ring" style="--progress:${goalPercent}%" role="img" aria-label="${goalPercent}% mục tiêu"><div><strong>${today}<small>/${dailyGoal}</small></strong><span>lượt đánh giá</span></div></div><div class="goal-info"><strong>${today >= dailyGoal ? "Hoàn thành!" : today ? "Đang tiến bộ" : "Sẵn sàng học?"}</strong><p>${today >= dailyGoal ? "Bạn đã đạt mục tiêu hôm nay." : "Còn " + (dailyGoal-today) + " lượt để đạt mục tiêu."}</p><div class="streak"><span aria-hidden="true">✦</span> ${currentStreak()} ngày liên tiếp</div></div></div>
       </section>
     </div>
@@ -273,9 +273,9 @@ function renderHome() {
     ${studioHomePanel()}
     <div class="stats">${stats.map(([icon, count, label, hint], i) => `
       <div class="stat"><span class="symbol" aria-hidden="true" data-tone="${i}">${icon}</span><div><small>${label}</small><strong>${count}</strong><span class="stat-hint">${hint}</span></div></div>`).join("")}</div>
-    <section class="panel activity-panel" aria-labelledby="activity-title"><div class="activity-intro"><span class="eyebrow">THÓI QUEN HỌC TẬP</span><h3 id="activity-title">7 ngày gần đây</h3><div class="activity-total"><strong>${week.reduce((sum,d)=>sum+d.count,0)}</strong> lượt đánh giá</div><p class="help">Dữ liệu từ lịch ôn của bạn.</p></div><div class="week-chart" role="group" aria-label="Số lượt đánh giá từng ngày">${week.map(d=>`<div class="day-col${d.today?" today":""}" title="${d.key}: ${d.count} lượt"><span class="bar-number">${d.count}</span><div class="day-track"><span style="height:${Math.max(d.count ? 4 : 0,d.count/max*100)}%"></span></div><small>${escapeText(d.label)}</small></div>`).join("")}</div></section>
+    <section class="panel activity-panel" aria-labelledby="activity-title"><div class="activity-intro"><h3 id="activity-title">7 ngày gần đây</h3><div class="activity-total"><strong>${week.reduce((sum,d)=>sum+d.count,0)}</strong> lượt đánh giá</div></div><div class="week-chart" role="group" aria-label="Số lượt đánh giá từng ngày">${week.map(d=>`<div class="day-col${d.today?" today":""}" title="${d.key}: ${d.count} lượt"><span class="bar-number">${d.count}</span><div class="day-track"><span style="height:${Math.max(d.count ? 4 : 0,d.count/max*100)}%"></span></div><small>${escapeText(d.label)}</small></div>`).join("")}</div></section>
     ${moriHomePanel()}
-    <section class="deck-section" aria-labelledby="decks-title"><div class="section-head"><div><span class="eyebrow">THƯ VIỆN CỦA BẠN</span><h2 id="decks-title">Bộ thẻ học tập</h2></div><a class="text-link" href="#cards">Xem tất cả <span aria-hidden="true">→</span></a></div>
+    <section class="deck-section" aria-labelledby="decks-title"><div class="section-head"><div><h2 id="decks-title">Bộ thẻ học tập</h2></div><a class="text-link" href="#cards">Xem tất cả <span aria-hidden="true">→</span></a></div>
     <div class="decks">${data.decks.filter(deck => !isKanjiLesson(deck)).map(deckTile).join("")}${kanjiFolderTile()}</div></section>
     <details class="panel method">
       <summary>Cách web chọn thẻ và hẹn lịch ôn</summary>
@@ -402,10 +402,10 @@ function renderReview(focus = false) {
     : "Thêm một thẻ để bắt đầu học.";
   const activeDeck = card && data.decks.find(d=>d.id === card.deck);
   view.innerHTML = `<div class="study${focusedStudy ? " study-focused" : ""}">
-    <div class="study-toolbar"><div><span class="eyebrow">${isTest ? "KIỂM TRA GHI NHỚ" : mixedSession ? "LUYỆN TẬP HỖN HỢP" : "ACTIVE RECALL"}</span><h2>${isTest ? "Kiểm tra lại" : mixedSession ? "Học gộp" : "Ôn tập thẻ"}</h2></div><button class="quiet focus-toggle" data-focus-study aria-pressed="${focusedStudy}">${focusedStudy ? "Hiện tùy chọn" : "Tập trung"}</button></div>
+    <div class="study-toolbar"><div><h2>${isTest ? "Kiểm tra lại" : mixedSession ? "Học gộp" : "Ôn tập thẻ"}</h2></div><button class="quiet focus-toggle" data-focus-study aria-pressed="${focusedStudy}">${focusedStudy ? "Hiện tùy chọn" : "Tập trung"}</button></div>
     ${!isTest ? mixedDeckPicker() : ""}
     ${!mixedSession ? `<section class="panel test-panel">
-      <p><strong>Kiểm tra lại thẻ đã học</strong><br><span class="help">${pendingCount ? pendingCount + " thẻ đã gộp từ các lượt học" : "Thẻ sẽ được thêm sau khi bạn đánh giá trong lúc học."}</span></p>
+      <p><strong>Kiểm tra lại thẻ đã học</strong><br><span class="help">${pendingCount ? pendingCount + " thẻ đã gộp từ các lượt học" : "Đánh giá thẻ để mở kiểm tra lại."}</span></p>
       <button class="secondary" data-test-start${pendingCount ? "" : " disabled"}>Kiểm tra lại</button>
     </section>` : ""}
     <div class="study-progress"><div><span>${mixedSession ? (isTest ? "Đã kiểm tra" : "Đã nhớ") : "Thẻ đã đánh giá trong lượt"}</span><strong>${done}/${total}</strong></div>${progressBar(total ? done/total*100 : 0,"Tiến độ lượt học")}</div>
@@ -426,16 +426,13 @@ function renderReview(focus = false) {
           ${card.reading ? '<p class="' + (isGrammar ? "grammar-pattern" : "subtle") + '" lang="ja">' + escapeText(card.reading) + '</p>' : ""}
           <p class="meaning">${escapeText(card.vi)}</p>
           ${card.example ? '<p class="example">' + escapeText(card.example) + '</p>' : ""}
-        ` : '<p class="subtle">' + (isGrammar ? "Thử điền chỗ trống trước khi xem đáp án." : "Thử nhớ đáp án trước khi lật thẻ.") + '</p>'}
-        ${!isGrammar && (!isTest || answerShown) ? `<div class="card-tools">
-          <button class="quiet" data-speak="${card.id}">Nghe tiếng Nhật</button>
-          ${writableGlyphs(card.jp).length ? '<button class="secondary" data-write="' + card.id + '">Xem cách viết</button>' : ""}
-        </div>` : ""}
+        ` : '<p class="subtle">' + (isGrammar ? "Điền trước khi xem đáp án." : "Nhớ trước khi lật thẻ.") + '</p>'}
+        ${!isTest || answerShown ? kmWordTools.controls(card, answerShown) : ""}
       </article></div>
       ${answerShown && mixedSession ? '<div class="actions mix-answer"><button class="secondary" data-mix-rate="again">' + (isTest ? "Chưa nhớ" : "Ôn lại cuối lượt") + '</button><button class="primary" data-mix-rate="done">Đã nhớ</button></div>' : answerShown ? '<div class="actions">' + ratings.map((rating, index) => `
         <button class="secondary" data-rate="${index}">${rating}<small>${index < repeatAfterCards.length ? "Sau " + repeatAfterCards[index] + " thẻ" : "Theo lịch ôn chung"}</small></button>`).join("") + '</div>' : '<button id="reveal" class="primary reveal">Hiện đáp án <kbd>Space</kbd></button>'}
     ` : isTest ? `<div class="panel empty"><h2>Kết quả kiểm tra lại</h2><p>Bạn nhớ <strong>${mixedSession.completed}/${mixedSession.answeredIds.size} thẻ</strong>. Còn ${mixedSession.missed} thẻ chưa nhớ.</p></div>` : mixedSession ? '<div class="panel empty"><h2>Bạn đã hoàn thành lượt học gộp</h2><p class="subtle">Bạn có thể bắt đầu lượt mới với bộ đã chọn để luyện thêm.</p></div>' : `<div class="panel empty"><h2>${cards.length ? "Bạn đã ôn xong các thẻ đến hạn" : "Chưa có thẻ trong bộ này"}</h2><p class="subtle">${empty}</p>${regularSession?.grades.length ? reviewSummary(regularSession) : ""}<div class="finish-actions"><a class="secondary" href="#cards">Xem thư viện thẻ</a><a class="primary" href="#practice">Luyện tập thêm</a></div></div>`}
-    ${card && mixedSession ? '<p class="help">' + (isTest ? "Tự nhớ trước khi lật. Mỗi thẻ xuất hiện một lần trong bài kiểm tra." : "Kết quả gợi nhớ cập nhật lịch ôn chung. Dùng Space để lật thẻ.") + '</p>' : card ? '<p class="help" style="margin-top:10px">Phím tắt · Space để lật thẻ, 1–4 để đánh giá.</p>' : ""}
+    ${card && mixedSession ? '<p class="help">' + (isTest ? "Tự nhớ trước khi lật. Mỗi thẻ xuất hiện một lần trong bài kiểm tra." : "Kết quả gợi nhớ cập nhật lịch ôn chung. Dùng Space để lật thẻ.") + '</p>' : card ? '<p class="help" style="margin-top:10px">Space: lật · 1–4: đánh giá</p>' : ""}
   </div>`;
   if (mixOpen && view.querySelector(".mix")) view.querySelector(".mix").open = true;
   if (activeDeck) rememberDeck(activeDeck.id);
@@ -453,14 +450,15 @@ function renderRows() {
       <div><strong lang="ja">${escapeText(card.jp)}</strong>
         ${card.reading ? ' <span class="subtle" lang="ja">' + escapeText(card.reading) + '</span>' : ""}
         <div>${escapeText(card.vi)}</div><small>${escapeText(names.get(card.deck))}</small>
+        ${(card.example||kmWordTools.stockExample(card))?'<p class="example" data-km-library-example>'+escapeText(card.example||kmWordTools.stockExample(card))+'</p>':""}
       </div>
-      <div class="row-actions">${card.deck !== grammarDeck.id && writableGlyphs(card.jp).length ? '<button class="quiet" data-write="' + card.id + '">Cách viết</button>' : ""}<button class="quiet" data-edit="${card.id}">Sửa</button><button class="quiet" data-delete="${card.id}">Xóa</button></div>
+      <div class="row-actions">${kmWordTools.controls(card,true,true)}<button class="quiet" data-edit="${card.id}">Sửa</button><button class="quiet" data-delete="${card.id}">Xóa</button></div>
     </article>`).join("") : '<p class="empty subtle">Không tìm thấy thẻ.</p>';
 }
 
 function renderCards() {
   view.innerHTML = `<section class="panel">
-    <div class="section-head library-head"><div><span class="eyebrow">QUẢN LÝ BỘ THẺ</span><h2>Kho từ của bạn</h2></div><button class="secondary" data-km-library-study>Học bộ đã lọc →</button></div>
+    <div class="section-head library-head"><div><h2>Kho từ</h2></div><button class="secondary" data-km-library-study>Học bộ đã lọc →</button></div>
     <div class="filters"><input type="search" id="search" placeholder="Tìm từ, cách đọc hoặc nghĩa…" aria-label="Tìm thẻ" value="${escapeText(query)}">
     <select id="library-deck" aria-label="Lọc theo bộ thẻ">${deckOptions(deckFilter)}</select></div>
     <div class="km-library-tools"><a class="quiet" href="#kanji">Thư mục Kanji</a><button class="quiet" data-km-backup>Nhập thẻ / sao lưu</button></div><p id="card-count" class="help" style="margin-bottom:10px"></p><div class="rows" id="card-rows"></div>
@@ -479,8 +477,8 @@ function render() {
     else if ((active === "learn" || active === "context") && link.dataset.nav === "home" || active === "kanji" && link.dataset.nav === "cards") link.setAttribute("aria-current", "location");
     else link.removeAttribute("aria-current");
   });
-  ({home:kmRenderHome, learn:kmRenderLearn, progress:kmRenderProgress, context:kmRenderContext, settings:kmRenderSettings, classic:renderHome, kanji:renderKanjiFolder, review:renderReview, cards:renderCards, practice:renderPractice, memory:renderMemory, flow:renderLearningFlow, studio:renderStudio})[active]();
-  if (["home","learn","progress","context","settings","cards","kanji"].includes(active)) byId("studio-island").hidden=true; else studioIsland();
+  ({shadowing:dojoShadow, home:kmRenderHome, learn:kmRenderLearn, progress:kmRenderProgress, context:kmRenderContext, settings:kmRenderSettings, classic:renderHome, kanji:renderKanjiFolder, "kanji-n4":renderStudio, review:renderReview, cards:renderCards, practice:renderPractice, memory:renderMemory, flow:renderLearningFlow, studio:renderStudio})[active]();
+  if (["shadowing","home","learn","progress","context","settings","cards","kanji","kanji-n4"].includes(active)) byId("studio-island").hidden=true; else studioIsland();
   renderRecent();
   view.animate?.([{opacity:.72,transform:"translateY(4px)"},{opacity:1,transform:"translateY(0)"}], {duration:studioSettings.motion==="reduce"||matchMedia("(prefers-reduced-motion: reduce)").matches?0:220,easing:"ease-out"});
 }
@@ -548,21 +546,9 @@ function rate(index) {
   }
 }
 
-function speak(id) {
+function speak(id, button) {
   const card = data.cards.find(item => item.id === id);
-  if (!card || !("speechSynthesis" in window)) {
-    showNotice("Trình duyệt này chưa hỗ trợ đọc thành tiếng.");
-    return;
-  }
-  const voice = speechSynthesis.getVoices().find(item => /^ja([-_]|$)/i.test(item.lang));
-  const utterance = new SpeechSynthesisUtterance(card.reading || card.jp);
-  utterance.lang = "ja-JP";
-  if (voice) utterance.voice = voice;
-  utterance.onerror = event => {
-    if (!["canceled", "interrupted"].includes(event.error)) showNotice("Không phát được âm thanh. Hãy kiểm tra giọng tiếng Nhật trên thiết bị.");
-  };
-  speechSynthesis.cancel();
-  speechSynthesis.speak(utterance);
+  if (card) kmWordTools.playCard(card,"word",button);
 }
 
 view.addEventListener("click", event => {
@@ -596,10 +582,10 @@ view.addEventListener("click", event => {
     else location.hash = "review";
   } else if (button.id === "reveal") reveal();
   else if (grade !== undefined) rate(Number(grade));
-  else if (audio) speak(audio);
+  else if (audio) speak(audio,button);
   else if (write) {
     const card = data.cards.find(item => item.id === write);
-    if (card) openStrokeGuide(card.jp);
+    if (card) openStrokeGuide(card.jp,{ordered:true,opener:button});
   }
   else if (edit) openEditor(data.cards.find(card => card.id === edit));
   else if (remove) {
@@ -703,7 +689,7 @@ byId("import-file").onchange = async event => {
 byId("history-older").onclick=()=>moveStudyHistory(-1);
 byId("history-newer").onclick=()=>moveStudyHistory(1);
 byId("history-close").onclick=()=>byId("study-history-dialog").close();
-byId("study-history-face").onclick=e=>{const b=e.target.closest("[data-history-audio]");if(b)speak(b.dataset.historyAudio);};
+byId("study-history-face").onclick=e=>{const b=e.target.closest("[data-history-audio]");if(b)speak(b.dataset.historyAudio,b);};
 byId("study-history-dialog").addEventListener("close",()=>{studyHistory=null;view.querySelector("[data-study-history]:not(:disabled)")?.focus();});
 window.addEventListener("hashchange",()=>{if(byId("study-history-dialog").open)byId("study-history-dialog").close();});
 document.addEventListener("keydown", e=>{

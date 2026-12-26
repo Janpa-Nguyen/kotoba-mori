@@ -1,0 +1,4 @@
+# Byte-pinned source and release hash metadata; disable EOL conversion.
+dist/** -text
+api-source/** -text
+release/** -text

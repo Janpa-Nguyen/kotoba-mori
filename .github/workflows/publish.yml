@@ -1,19 +1,40 @@
-name: Test, release and deploy
+name: Verify Kotoba public source (legacy publish manual only)
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish_legacy_pages:
+        description: 'Manually publish historical legacy GitHub Pages (not Vercel)'
+        type: boolean
+        default: false
+      publish_legacy_release:
+        description: 'Manually publish historical legacy prerelease'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: publish-${{ github.ref }}
+  group: verify-source-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  build:
+  verify:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python scripts/verify_release_snapshot.py --verify-repo
+  legacy-build:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.publish_legacy_pages || inputs.publish_legacy_release)
+    needs: verify
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: caddd8489f2ad68af351b213a00c3b9115e4a862
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -24,42 +45,43 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright@1.58.2
       - run: npx playwright install --with-deps chromium
       - run: node tests/pwa_updates.cjs
-      - name: Package a versioned release
-        run: python scripts/package_release.py --output output/release --version "$GITHUB_SHA" --tag "build-${{ github.run_number }}-${{ github.run_attempt }}"
+      - name: Package historical legacy release, only on explicit dispatch
+        run: python scripts/package_release.py --output output/release --version caddd8489f2ad68af351b213a00c3b9115e4a862 --tag "legacy-build-${{ github.run_number }}-${{ github.run_attempt }}"
       - uses: actions/upload-artifact@v4
+        if: inputs.publish_legacy_release
         with:
-          name: release
+          name: legacy-release
           path: |
             output/release/application.zip
             output/release/kotoba-mori-windows.zip
             output/release/update.json
       - uses: actions/upload-pages-artifact@v3
+        if: inputs.publish_legacy_pages
         with:
           path: output/release/site
-  release:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: build
+  legacy-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_legacy_release
+    needs: legacy-build
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: release
+          name: legacy-release
           path: release
-      - name: Publish complete assets before marking release latest
+      - name: Publish historical prerelease (never mark latest)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: build-${{ github.run_number }}-${{ github.run_attempt }}
-          COMMIT: ${{ github.sha }}
+          TAG: legacy-build-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
-          gh release create "$TAG" --draft --target "$COMMIT" --title "Kotoba Mori $TAG" --notes "Automatic tested build. Windows: download kotoba-mori-windows.zip, extract, run start.bat with Python 3.10+."
+          gh release create "$TAG" --draft --prerelease --latest=false --target caddd8489f2ad68af351b213a00c3b9115e4a862 --title "Kotoba Mori historical legacy $TAG" --notes "Historical legacy version, not the canonical Vercel application."
           gh release upload "$TAG" release/application.zip release/update.json release/kotoba-mori-windows.zip
-          gh release edit "$TAG" --draft=false --latest
-  deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: build
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
+  legacy-pages:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_legacy_pages
+    needs: legacy-build
     runs-on: ubuntu-24.04
     permissions:
       pages: write

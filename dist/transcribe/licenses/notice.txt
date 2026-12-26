@@ -1,0 +1,29 @@
+Kotoba Mori – Chép lời từ tệp
+This independent tool does not use or rebrand UniScribe and is not affiliated with UniScribe.
+Audio, timestamps and edited transcripts are processed in the browser. The application requests static software, model and font files only, from Kotoba Mori. In Cohere Nano mode Kotoba may additionally fetch the eleven fixed public model parts from SPE Labs via HTTPS GET, and verify them on the device. Selecting local model files avoids all external model downloads. Small mode additionally fetches exactly two immutable public model files via HTTPS GET from Hugging Face and its delivery CDN. These static-file hosts see the downloader’s network address, but no audio, filename, transcript, user account credentials or referrer is sent. No transcription provider or API account is used. Whisper can omit words, invent text, or misinterpret accents. This is an editable draft, not a certified transcript.
+
+Transformers.js v2.17.2 (Apache-2.0)
+Official source: https://github.com/huggingface/transformers.js/tree/2.17.2
+Distribution: https://registry.npmjs.org/@xenova/transformers/-/transformers-2.17.2.tgz
+The original, unmodified browser distribution and optional SIMD/non-SIMD WebAssembly variants are served on demand.
+License: Transformers-Apache-2.0.txt
+@huggingface/jinja, bundled with Transformers.js: https://github.com/huggingface/huggingface.js (HuggingFaceJS-MIT.txt)
+
+ONNX Runtime Web / ONNX Runtime Common 1.14.0 (MIT)
+https://github.com/microsoft/onnxruntime/tree/v1.14.0
+See ONNX-Runtime-MIT.txt and ONNX-Runtime-ThirdPartyNotices.txt.
+
+Whisper by OpenAI: https://github.com/openai/whisper (Whisper-MIT.txt)
+Base model: https://huggingface.co/openai/whisper-base
+ONNX multilingual quantized weights and tokenizer from Xenova/whisper-base:
+https://huggingface.co/Xenova/whisper-base/tree/64da57285918e20ea79ea5c88eed7197933abaa8
+The conversion repository declares apache-2.0. ONNX weights are stored in lossless gzip containers with an application header. Decoded ONNX bytes match the upstream original; the original model card is included in ../assets/models/whisper-base-64da5728/README.md. See Transformers-Apache-2.0.txt for the Apache license.
+
+Multilingual Whisper Small: https://huggingface.co/openai/whisper-small (original Whisper MIT); Xenova/whisper-small ONNX conversion and tokenizer (Apache-2.0): https://huggingface.co/Xenova/whisper-small/tree/2d67713f236afa48a18992566e7647f6ca848e13
+Model card: ../assets/models/whisper-small-2d67713f/README.md
+Private processing does not guarantee transcript or timestamp accuracy.
+
+Cohere Transcribe 2.0 Nano, original card/weights: https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano/tree/d99838e261282b5198596c33d7a106ca66230ff0 (Apache-2.0, Nano-APACHE-2.0.txt). SPE Labs Q4 conversion to 11 TSTT parts, attribution and modifications: Nano-DEPLOYED_MODEL_NOTICES.txt. Converted aggregate SHA-256 6aa6585dd473c971d7029cbce13bf3293f885aee09c13f0fe8aa21b6093809ca. See https://tstt.spelabs.ai/models/cohere_nano.q4.tstt.json .
+Single-threaded WASM and JavaScript runtime: https://github.com/spelabs-ai/tstt/tree/e4b3532156410f89113f1e747192b065ac9b84c3 (MIT, Tstt-MIT.txt). The original unmodified runtime is hosted by Kotoba Mori. Neither Cohere nor SPE Labs endorses this application.
+
+Long-file decoding (local reads only): Mediabunny 1.66.8 (MPL-2.0). See Mediabunny-MPL-2.0.txt and Mediabunny-SOURCE.txt for full license and exact corresponding source, https://mediabunny.dev/.
