@@ -36,11 +36,12 @@ export async function token(signal,expectedUid){
 export const INDEPENDENT_STATUS_GUARD='independent-run-v1';
 export const MULTI_JOB_STATUS_GUARD='multi-slot-v1';
 export const PCM130_STATUS_GUARD='pcm130-v2';
-export async function cloudStatus(signal,expectedUid,requireIndependentRuns=false,requireMultiJobs=false,requirePcm130=false){
+export const REACTIVE_STATUS_GUARD='reactive-slot-v1';
+export async function cloudStatus(signal,expectedUid,requireIndependentRuns=false,requireMultiJobs=false,requirePcm130=false,requireReactive429=false){
  try{
   const auth=await token(signal,expectedUid);check(signal);if(!auth.isCurrent())throw Error('groq-auth');const {idToken}=auth;
   const r=await fetch('/api/groq-pilot',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(20000)]),headers:{'Content-Type':'application/octet-stream','Authorization':'Bearer '+idToken,'x-km-action':'status','x-km-disclosure':'groq-pilot-status-v1'},body:new Uint8Array(0)});
-  const data=r.ok?await r.json():null,code=data?.code;if(requireIndependentRuns&&data?.independentRuns!==true||requireMultiJobs&&data?.multiJobs!==true||requirePcm130&&data?.pcmPlan!==PCM130_STATUS_GUARD)return null;if(code==='signed-in-queue-available'&&data.parallel===4)return data.shortParallel===true?'signed-in-queue-all-parallel-available':'signed-in-queue-parallel-available';return ['owner-pilot-available','signed-in-cloud-available','signed-in-queue-available'].includes(code)?code:null;
+  const data=r.ok?await r.json():null,code=data?.code;if(requireIndependentRuns&&data?.independentRuns!==true||requireMultiJobs&&data?.multiJobs!==true||requirePcm130&&data?.pcmPlan!==PCM130_STATUS_GUARD||requireReactive429&&data?.reactive429!=='v1')return null;if(code==='signed-in-queue-available'&&data.parallel===4)return data.shortParallel===true?'signed-in-queue-all-parallel-available':'signed-in-queue-parallel-available';return ['owner-pilot-available','signed-in-cloud-available','signed-in-queue-available'].includes(code)?code:null;
  }catch(e){if(expectedUid){if(['groq-auth-timeout','groq-auth','groq-cancelled'].includes(e?.message))throw e;throw Error('groq-connection')}return null}
 }
 export async function ownerCloudAvailable(signal){return ['owner-pilot-available','signed-in-cloud-available','signed-in-queue-available','signed-in-queue-parallel-available','signed-in-queue-all-parallel-available'].includes(await cloudStatus(signal))}

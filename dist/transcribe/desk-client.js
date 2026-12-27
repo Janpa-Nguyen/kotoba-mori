@@ -42,7 +42,7 @@ async function showOwnerSetup(){
  }
  $('setup').append(panel);
 }
-function validIndependentQueue(mod){return mod?.TURBO_ALTERNATE_GUARD==='alternate-journal-v1'&&mod.NEW_RUN_GUARD==='independent-run-v1'&&mod.PCM130_QUEUE_GUARD==='pcm130-v2'&&typeof mod.runQueueGroq==='function'&&typeof mod.abandonQueueGroq==='function'}
+function validIndependentQueue(mod){return mod?.TURBO_ALTERNATE_GUARD==='alternate-journal-v1'&&mod.NEW_RUN_GUARD==='independent-run-v1'&&mod.PCM130_QUEUE_GUARD==='pcm130-v2'&&mod.REACTIVE_QUEUE_GUARD==='reactive-slot-v1'&&typeof mod.runQueueGroq==='function'&&typeof mod.abandonQueueGroq==='function'}
 async function admitCloudUI(){
  const q=new URLSearchParams(location.search),owner=q.get('owner-cloud')==='1';
  if(owner&&q.get('setup')==='1'){await showOwnerSetup();return;}
@@ -52,9 +52,9 @@ async function admitCloudUI(){
  const signal=AbortSignal.timeout(20000);let mode=null,identity=null;
  // Bind the single intentional transfer action to the same already-verified
  // Firebase account. Keep only the current-user predicate, never its token.
- if(cloudAPI.INDEPENDENT_STATUS_GUARD==='independent-run-v1'&&cloudAPI.MULTI_JOB_STATUS_GUARD==='multi-slot-v1'&&cloudAPI.PCM130_STATUS_GUARD==='pcm130-v2'&&typeof cloudAPI.token==='function')try{
+ if(cloudAPI.INDEPENDENT_STATUS_GUARD==='independent-run-v1'&&cloudAPI.MULTI_JOB_STATUS_GUARD==='multi-slot-v1'&&cloudAPI.PCM130_STATUS_GUARD==='pcm130-v2'&&cloudAPI.REACTIVE_STATUS_GUARD==='reactive-slot-v1'&&typeof cloudAPI.token==='function')try{
   const a=await cloudAPI.token(signal);
-  if(a?.isCurrent?.()===true){mode=await cloudStatus(signal,a.uid,true,true,true);if(a.isCurrent()===true)identity={isCurrent:a.isCurrent};}
+  if(a?.isCurrent?.()===true){mode=await cloudStatus(signal,a.uid,true,true,true,true);if(a.isCurrent()===true)identity={isCurrent:a.isCurrent};}
  }catch{}
  if(!identity)mode=null;
  if(mode!=='signed-in-queue-all-parallel-available'){

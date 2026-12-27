@@ -1,7 +1,7 @@
 import {activeCue} from './word-cues.js';
 // Render tokens once per explicit search/edit redraw. Playback only changes a
 // class, never innerHTML, Selection, focus or the user's document.
-export function createWordPaint(player){
+export function createWordPaint(player,onCue=()=>{}){
  let rows=[],last=null,ticket=0,reviewOverlap=false;
  const clear=()=>{if(!last)return;for(const n of last)n.classList.remove('km-spoken');last=null};
  const forget=()=>{clear();rows=[];reviewOverlap=false;if(ticket)cancelAnimationFrame(ticket);ticket=0};
@@ -11,7 +11,7 @@ export function createWordPaint(player){
   let spans=null;
   if(reviewOverlap){for(const row of rows){if(!row.enabled||t<row.start||t>=row.end)continue;const i=activeCue(row.words,t);if(i>=0&&row.spans[i]?.length){if(spans){spans=null;break}spans=row.spans[i]}}}
   else {const ri=activeCue(rows,t);if(ri>=0){const row=rows[ri];if(row.enabled){const i=activeCue(row.words,t);if(i>=0)spans=row.spans[i]}}}
-  if(spans===last)return;clear();if(spans?.length){for(const n of spans)n.classList.add('km-spoken');last=spans}
+  if(spans===last)return;clear();if(spans?.length){for(const n of spans)n.classList.add('km-spoken');last=spans;onCue(spans[0])}
  }
  function loop(){ticket=0;advance();if(!player.paused&&!player.ended&&rows.length&&!document.hidden)ticket=requestAnimationFrame(loop)}
  function refresh(){if(ticket)cancelAnimationFrame(ticket);ticket=0;loop()}

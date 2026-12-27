@@ -8,7 +8,46 @@ function theme(){try{const mode=localStorage.getItem('kotoba-mori-theme'),s=JSON
 theme();
 function status(text,state='idle'){const el=$('status');el.textContent=text;el.dataset.state=state;}
 function normalizedJapanese(text){return text.replace(/([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}々〆ー、。！？「」『』（）・：；]) (?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}々〆ー、。！？「」『』（）・：；])/gu,'$1');}
-function displayRaw(){if(rawText===null)return;result.value=rawIsJapanese&&$('normalizeJP').checked?normalizedJapanese(rawText):rawText;edited=false;priorText=!!result.value;count();result.dispatchEvent(new Event('kotoba:ocr-selection-reset'));}
+// Layout only: split clear consecutive Japanese exercise numbers, not decimals,
+ // dates, formulas, isolated numerals or already separated list items.
+function arrangedJapanese(text){
+ const matches=[];
+ const horizontal=/[ \t\u3000]/u, terminal=/[。！？]/u, closing=/[」』）】〕〉》]/u;
+ const lead=/^[ \t\u3000]*(?:[「『（【〔〈《][ \t\u3000]*)?[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+ const kana=/[\p{Script=Hiragana}\p{Script=Katakana}]/u;
+ const math=/[=＝≤≥≠×÷±√∑∫]|[0-9０-９][ \t\u3000]*[+＋\-−*/／][ \t\u3000]*[0-9０-９]/u;
+ for(const m of text.matchAll(/[1-9１-９][0-9０-９]{0,2}[.．)）]/gu)){
+  const i=m.index,end=i+m[0].length;
+  if(i>0&&/[0-9０-９]/u.test(text[i-1]))continue; // never match a suffix of a larger number
+  let left=i;while(left>0&&horizontal.test(text[left-1]))left--;
+  const lineStart=left===0||/[\r\n]/u.test(text[left-1]);
+  if(!lineStart){let a=left;while(a>0&&closing.test(text[a-1]))a--;if(a===0||!terminal.test(text[a-1]))continue;}
+  if(!lead.test(text.slice(end,end+24)))continue;
+  matches.push({i,end,lineStart,n:Number(m[0].slice(0,-1).normalize('NFKC')),style:m[0].slice(-1).normalize('NFKC')});
+ }
+ const good=body=>kana.test(body)&&!math.test(body);
+ const breaks=[];
+ for(let i=0;i<matches.length;){
+  let j=i+1;
+  while(j<matches.length&&matches[j].style===matches[i].style&&matches[j].n===matches[j-1].n+1)j++;
+  const first=matches[i],last=matches[j-1],tail=text.slice(last.end,matches[j]?.i??text.length);
+  const clear=j-i>=3||(j-i===2&&first.n===1&&terminal.test(text.slice(first.end,last.i))&&terminal.test(tail));
+  let valid=good(tail);for(let k=i;k<j-1&&valid;k++)valid=good(text.slice(matches[k].end,matches[k+1].i));
+  if(clear&&valid)for(let k=i;k<j;k++)if(!matches[k].lineStart)breaks.push(matches[k].i);
+  i=j;
+ }
+ if(!breaks.length)return text;
+ const newline=text.includes('\r\n')?'\r\n':'\n';let at=0,out='';
+ for(const i of breaks){out+=text.slice(at,i)+newline;at=i}
+ return out+text.slice(at);
+}
+function formattedJapanese(text){
+ const arranged=arrangedJapanese(text);
+ // Cloud OCR already supplies its own whitespace; when arranging a list,
+ // add line breaks only. Local OCR retains its previous space cleanup.
+ return resultSource==='ai'&&arranged!==text?arranged:normalizedJapanese(arranged);
+}
+function displayRaw(){if(rawText===null)return;result.value=rawIsJapanese&&$('normalizeJP').checked?formattedJapanese(rawText):rawText;edited=false;priorText=!!result.value;count();result.dispatchEvent(new Event('kotoba:ocr-selection-reset'));}
 function count(){ $('count').textContent=Array.from(result.value).length.toLocaleString('vi-VN')+' ký tự';$('copy').disabled=!result.value; }
 function controls(){const running=!!active,ready=!!source&&!!selection;$('recognize').disabled=!ready||running;$('recognizeAi').disabled=!ready||running;$('visionPrevious').hidden=!previousSnapshot;$('visionPrevious').disabled=running;$('cancel').hidden=!running;$('imageClear').hidden=!source;$('lang').disabled=running;$('photoMode').disabled=running;$('layout').disabled=running||$('lang').value==='jpn_vert';$('normalizeJP').disabled=running;result.readOnly=running;for(const id of ['zoomOut','zoomFit','zoomIn','fullCrop','cropMode','panMode','applyCrop','cropX','cropY','cropW','cropH'])$(id).disabled=!ready||running;surface.classList.toggle('locked',running);$('progress').hidden=!running;}
 function resetProgress(){const el=$('progress');el.removeAttribute('value');}
@@ -38,7 +77,7 @@ for(const target of [zone,workspace]){target.addEventListener('dragover',e=>{if(
 $('cropMode').onclick=()=>setMode('crop');$('panMode').onclick=()=>setMode('pan');$('zoomIn').onclick=()=>setZoom(zoom*1.5);$('zoomOut').onclick=()=>setZoom(zoom/1.5);$('zoomFit').onclick=()=>setZoom(1);$('fullCrop').onclick=()=>setCrop({x:0,y:0,w:source.width,h:source.height});$('applyCrop').onclick=()=>{const r={x:+$('cropX').value,y:+$('cropY').value,w:+$('cropW').value,h:+$('cropH').value};if(Object.values(r).some(v=>!Number.isFinite(v))||r.w<1||r.h<1){status('Tọa độ vùng cắt không hợp lệ.','warn');return;}setCrop(r);};
 window.addEventListener('resize',fit);
 function cropPNG(){return new Promise((resolve,reject)=>{const r=selection;if(!r||r.w<8||r.h<8)return reject(Error('Vùng chọn quá nhỏ. Kéo chọn đủ một câu.'));const scale=Math.min(1,MAX_SIDE/Math.max(r.w,r.h),Math.sqrt(CROP_PIXELS/(r.w*r.h)));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(r.w*scale));canvas.height=Math.max(1,Math.round(r.h*scale));const c=canvas.getContext('2d',{alpha:false});c.fillStyle='#fff';c.fillRect(0,0,canvas.width,canvas.height);c.drawImage(img,r.x,r.y,r.w,r.h,0,0,canvas.width,canvas.height);canvas.toBlob(async b=>{try{if(!b)throw new Error('Không tạo được vùng ảnh.');resolve({png:await b.arrayBuffer(),scaled:scale<1});}catch(e){reject(e)}finally{canvas.width=canvas.height=1;}},'image/png');});}
-function engineMessage(e){const m=e.data;if(!active||m?.id!==active.id)return;if(m.type==='progress'){const phases={'loading tesseract core':'Đang tải bộ nhận diện','initializing tesseract':'Đang khởi tạo OCR','loading language traineddata':'Đang tải mô hình ngôn ngữ','initializing api':'Đang khởi tạo mô hình','preparing photo':'Đang làm rõ vùng ảnh','recognizing text':'Đang nhận diện vùng chọn'};const p=phases[m.phase]||'Đang xử lý';status(p+'…');if(Number.isFinite(m.value)&&m.value>=0&&m.value<=1)$('progress').value=m.value;else resetProgress();}else if(m.type==='result'){const scaled=active.scaled;end();const text=typeof m.text==='string'?m.text:'';if(!text.trim()){status('Không nhận diện được chữ trong vùng chọn.'+(result.value?' Văn bản cũ vẫn được giữ.':''),'warn');return;}previousSnapshot=null;resultSource='local';controls();rawText=text;const detectedLang=$('lang').value;rawIsJapanese=/jpn/.test(detectedLang);result.lang=detectedLang==='vie'?'vi':detectedLang==='eng'?'en':'ja';$('normalizeWrap').hidden=!rawIsJapanese||normalizedJapanese(text)===text;displayRaw();const score=Number.isFinite(m.confidence)?Math.round(m.confidence):null;let words=m.low?` · ${m.low} vùng dưới 80%`:'';status((score===null?'Đã nhận diện':'Tin cậy mô hình '+score+'%')+words+(scaled?' · ảnh cắt đã thu nhỏ':'')+(m.photoEnhanced?' · ảnh đã làm rõ':'')+(m.photoDisagreed?' · hai lượt đọc khác nhau':'')+'. Đối chiếu với ảnh.',score===null||score<85||m.low||m.photoDisagreed?'warn':'ok');}else if(m.type==='error'||m.type==='engine-warning'){killEngine();end();status('Không thể nhận diện. Kiểm tra kết nối khi tải mô hình hoặc thử vùng nhỏ hơn.'+(result.value?' Văn bản cũ vẫn được giữ.':''),'error');}}
+function engineMessage(e){const m=e.data;if(!active||m?.id!==active.id)return;if(m.type==='progress'){const phases={'loading tesseract core':'Đang tải bộ nhận diện','initializing tesseract':'Đang khởi tạo OCR','loading language traineddata':'Đang tải mô hình ngôn ngữ','initializing api':'Đang khởi tạo mô hình','preparing photo':'Đang làm rõ vùng ảnh','recognizing text':'Đang nhận diện vùng chọn'};const p=phases[m.phase]||'Đang xử lý';status(p+'…');if(Number.isFinite(m.value)&&m.value>=0&&m.value<=1)$('progress').value=m.value;else resetProgress();}else if(m.type==='result'){const scaled=active.scaled;end();const text=typeof m.text==='string'?m.text:'';if(!text.trim()){status('Không nhận diện được chữ trong vùng chọn.'+(result.value?' Văn bản cũ vẫn được giữ.':''),'warn');return;}previousSnapshot=null;resultSource='local';controls();rawText=text;const detectedLang=$('lang').value;rawIsJapanese=/jpn/.test(detectedLang);result.lang=detectedLang==='vie'?'vi':detectedLang==='eng'?'en':'ja';if(rawIsJapanese&&arrangedJapanese(text)!==text)$('normalizeJP').checked=true;$('normalizeWrap').hidden=!rawIsJapanese||formattedJapanese(text)===text;displayRaw();const score=Number.isFinite(m.confidence)?Math.round(m.confidence):null;let words=m.low?` · ${m.low} vùng dưới 80%`:'';status((score===null?'Đã nhận diện':'Tin cậy mô hình '+score+'%')+words+(scaled?' · ảnh cắt đã thu nhỏ':'')+(m.photoEnhanced?' · ảnh đã làm rõ':'')+(m.photoDisagreed?' · hai lượt đọc khác nhau':'')+'. Đối chiếu với ảnh.',score===null||score<85||m.low||m.photoDisagreed?'warn':'ok');}else if(m.type==='error'||m.type==='engine-warning'){killEngine();end();status('Không thể nhận diện. Kiểm tra kết nối khi tải mô hình hoặc thử vùng nhỏ hơn.'+(result.value?' Văn bản cũ vẫn được giữ.':''),'error');}}
 $('recognize').onclick=async()=>{if(active||!source||!selection)return;if(edited&&result.value&&!confirm('Nhận diện lại sẽ thay văn bản đã chỉnh khi có kết quả mới. Tiếp tục?'))return;const id=++sequence;active={id,scaled:false};controls();resetProgress();status('Đang chuẩn bị vùng ảnh…');try{const {png,scaled}=await cropPNG();if(active?.id!==id)return;active.scaled=scaled;if(!engine){const owned=engine=new Worker('/ocr/engine.js');owned.onmessage=e=>{if(engine===owned)engineMessage(e);};owned.onerror=()=>{if(engine===owned&&active){killEngine();end();status('Bộ nhận diện không khởi động được. Thử lại.','error');}};owned.onmessageerror=()=>{if(engine===owned&&active){killEngine();end();status('Bộ nhận diện gặp lỗi dữ liệu. Thử lại.','error');}};}timer=setTimeout(()=>cancel('Đã dừng vì quá thời gian. Thử vùng cắt nhỏ hơn.'),180000);engine.postMessage({type:'recognize',id,lang:$('lang').value,psm:Number($('layout').value),photoMode:$('photoMode').value,png},[png]);}catch(err){if(active?.id===id){end();status(err?.message||'Không chuẩn bị được ảnh.','error');}}};
 
 // Independent explicit cloud path. The original local crop/worker remain unchanged.
@@ -103,7 +142,7 @@ $('recognizeAi').onclick=async()=>{
   end();
   if(!m.text.trim()){status('AI không đọc được chữ. Văn bản cũ vẫn được giữ.','warn');return;}
   previousSnapshot=result.value?captureSnapshot():null;resultSource='ai';rawText=m.text;rawIsJapanese=/jpn/.test(lang);result.lang=lang==='vie'?'vi':lang==='eng'?'en':'ja';
-  $('normalizeJP').checked=false;$('normalizeWrap').hidden=!rawIsJapanese||normalizedJapanese(rawText)===rawText;displayRaw();controls();
+  $('normalizeJP').checked=rawIsJapanese&&arrangedJapanese(rawText)!==rawText;$('normalizeWrap').hidden=!rawIsJapanese||formattedJapanese(rawText)===rawText;displayRaw();controls();
   status('AI Gemini · '+(m.uncertain||m.text.includes('〔?〕')?'〔?〕 là chữ chưa đọc rõ. ':'')+'Đối chiếu với ảnh.','warn');
  }catch(e){
   if(active?.id!==id)return;end();

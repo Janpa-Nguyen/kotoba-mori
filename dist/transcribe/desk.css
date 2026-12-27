@@ -63,3 +63,29 @@
 
 /* Cloud transfer disclosure lives next to the intentional primary action. */
 .groq-direct-note{font-size:12px;line-height:1.45;color:var(--mid);margin:8px 0 3px;overflow-wrap:anywhere}.groq-direct-note a{color:var(--green);text-decoration:underline;text-underline-offset:2px}#groqDirectReplace{color:var(--bad);margin:3px 0}.groq-direct-note[hidden]{display:none}
+
+/* Result viewport: keep the player/actions and side rail in place; scroll the transcript itself.
+   Small/short screens or an open mobile setup retain normal page flow. */
+#rows:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+@media (min-width:761px) and (min-height:680px){
+ .desk:has(.reader:not([hidden])){display:flex;flex-direction:column;height:calc(100dvh - 65px);min-height:0}
+ .desk:has(.reader:not([hidden]))>.workspace{flex:1 1 auto;min-height:0;align-items:stretch}
+ .desk:has(.reader:not([hidden])) #setup{min-height:0;overflow-y:auto;overscroll-behavior-y:contain}
+ .desk:has(.reader:not([hidden]))>.workspace>.document{display:flex;flex-direction:column;min-height:0}
+ .desk:has(.reader:not([hidden])) .reader{display:flex;flex-direction:column;flex:0 1 auto;min-height:0;overflow:visible}
+ .desk:has(.reader:not([hidden])) .reader>*{flex-shrink:0}
+ .desk:has(.reader:not([hidden])) .reader>#rows{flex:0 1 auto;min-height:120px;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;scrollbar-gutter:stable}
+ .desk:has(.reader:not([hidden])) #rows .segment,.desk:has(.reader:not([hidden])) #rows .segment mark{scroll-margin-top:8px}
+ .desk:has(.reader:not([hidden]))>footer{flex-shrink:0;margin-top:12px;padding-bottom:12px}
+}
+@media (max-width:760px) and (min-height:640px){
+ .desk:has(.reader:not([hidden])):has(#setup[hidden]){display:flex;flex-direction:column;height:calc(100dvh - 47px);min-height:0}
+ .desk:has(.reader:not([hidden])):has(#setup[hidden])>#setupToggle{flex-shrink:0}
+ .desk:has(.reader:not([hidden])):has(#setup[hidden])>.workspace{flex:1 1 auto;min-height:0;align-items:stretch}
+ .desk:has(.reader:not([hidden])):has(#setup[hidden])>.workspace>.document{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+ .desk:has(.reader:not([hidden])):has(#setup[hidden]) .reader{display:flex;flex-direction:column;flex:0 1 auto;min-height:0;overflow:visible}
+ .desk:has(.reader:not([hidden])):has(#setup[hidden]) .reader>*{flex-shrink:0}
+ .desk:has(.reader:not([hidden])):has(#setup[hidden]) .reader>#rows{flex:0 1 auto;min-height:120px;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;scrollbar-gutter:stable}
+ .desk:has(.reader:not([hidden])):has(#setup[hidden]) #rows .segment,.desk:has(.reader:not([hidden])):has(#setup[hidden]) #rows .segment mark{scroll-margin-top:8px}
+ .desk:has(.reader:not([hidden])):has(#setup[hidden])>footer{flex-shrink:0;margin-top:8px;padding-bottom:8px}
+}
