@@ -3,3 +3,5 @@ dist/** -text
 api-source/** -text
 release/** -text
 sdk-source/** -text
+scripts/character-library/** -text
+docs/character-library-refresh.md -text

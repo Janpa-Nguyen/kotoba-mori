@@ -1,0 +1,153 @@
+{
+  "schema": "km-kanjidic-v1",
+  "version": "2026-12-27",
+  "databaseVersion": "2026-361",
+  "fileVersion": "4",
+  "count": 13108,
+  "sha256": "e75c03f3bceb9f5aacea5803820d41de94c372dc9f531d9912b1b4ee5bdc18b7",
+  "bytes": 1221281,
+  "fields": [
+    "literal",
+    "grade",
+    "strokes",
+    "radical",
+    "freq",
+    "on",
+    "kun",
+    "nanori",
+    "meaningsEn",
+    "hanViet"
+  ],
+  "codepoint": "Exact uppercase hex from Unicode scalar of literal, verified against source ucs; never NFC/NFKC literal.",
+  "license": "CC-BY-SA-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "copyright": "James William Breen and Electronic Dictionary Research and Development Group",
+  "unicodeLicense": "Unicode-License-V3",
+  "unicodeVersion": "18.0.0",
+  "unicodeLicenseUrl": "https://www.unicode.org/license.txt",
+  "unicodeCopyright": "Unicode, Inc.",
+  "counts": {
+    "grades": {
+      "1": 80,
+      "2": 160,
+      "3": 200,
+      "4": 202,
+      "5": 193,
+      "6": 191,
+      "8": 1110,
+      "9": 651,
+      "10": 212,
+      "null": 10109
+    },
+    "present": {
+      "strokeCount": 13108,
+      "classicalRadical": 13108,
+      "frequency": 2501,
+      "on": 12161,
+      "kun": 9827,
+      "nanori": 1350,
+      "meaningsEn": 10384,
+      "vietnameseReading": 3583,
+      "supplementaryPlanes": 303
+    },
+    "multiMeaningGroups": 0,
+    "unihanVietnameseReadings": 8306,
+    "unihanVietnameseMembers": [
+      "Unihan_Readings.txt"
+    ],
+    "kanaAssigned": 763,
+    "kanaScripts": {
+      "Hiragana": 382,
+      "Katakana": 327,
+      "Common": 50,
+      "Inherited": 4,
+      "Other": 0
+    }
+  },
+  "kana": {
+    "schema": "km-kana-ucd-v1",
+    "file": "kana-script.json",
+    "count": 763,
+    "sha256": "64ccd4ca90e8c65686e8f9aad31b32cc5334b7e560c7c2dadb25953310f9e114",
+    "bytes": 46778,
+    "fields": [
+      "literal",
+      "hex",
+      "script",
+      "unicodeName",
+      "category",
+      "scriptExtensions"
+    ],
+    "coverage": "Assigned UCD scalars with Script Hiragana/Katakana or Script_Extensions includes Hira/Kana; not a list of basic teaching syllables/phonetic combinations."
+  },
+  "sourceGzip": {
+    "mtimeUtc": "2026-12-27T02:35:05Z",
+    "flags": 8,
+    "os": 3,
+    "originalFilename": "kanjidic2.xml"
+  },
+  "sources": [
+    {
+      "file": "kanjidic2.xml.gz",
+      "url": "https://www.edrdg.org/kanjidic/kanjidic2.xml.gz",
+      "bytes": 1488573,
+      "sha256": "049f3117a8e3f03d06260e2c0ad9db3a4e29ee5b4e5bf16ed104de0dfad93afe"
+    },
+    {
+      "file": "Unihan.zip",
+      "url": "https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip",
+      "bytes": 8340649,
+      "sha256": "4c93ea9c1f636451729a840978f1667a53886af37ba854fdcce109721c63d43e"
+    },
+    {
+      "file": "UnicodeData.txt",
+      "url": "https://www.unicode.org/Public/18.0.0/ucd/UnicodeData.txt",
+      "bytes": 2243593,
+      "sha256": "0736451de439ae7baf1425136617da495e09ee5afbe6e394374db7009ea08950"
+    },
+    {
+      "file": "Scripts.txt",
+      "url": "https://www.unicode.org/Public/18.0.0/ucd/Scripts.txt",
+      "bytes": 196089,
+      "sha256": "0071fd81b6aeae25f6e8bce8efec3066a6476a91b49bdb2f52dc76e817862a6a"
+    },
+    {
+      "file": "ScriptExtensions.txt",
+      "url": "https://www.unicode.org/Public/18.0.0/ucd/ScriptExtensions.txt",
+      "bytes": 21145,
+      "sha256": "5c9d34a922f687726f2a8bcf57d49f905987e51f1b21b58c95a00fbe255cec23"
+    },
+    {
+      "file": "unicode-license.txt",
+      "url": "https://www.unicode.org/license.txt",
+      "bytes": 1995,
+      "sha256": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96"
+    },
+    {
+      "file": "edrdg-license.html",
+      "url": "https://www.edrdg.org/edrdg/licence.html",
+      "bytes": 14020,
+      "sha256": "6a8a3892566536b8cd85b5f88329ce02789a0091b03afacecc3b57c12b249499"
+    },
+    {
+      "file": "kanjidic-documentation.html",
+      "url": "https://www.edrdg.org/wiki/KANJIDIC_Project.html",
+      "bytes": 58521,
+      "sha256": "d58b6d859772c5c2031911eb7604f2d55d50c4ac6abc8bfece17550899baaf7d"
+    },
+    {
+      "file": "kanjidic-dtd.html",
+      "url": "https://www.edrdg.org/kanjidic/kanjidic2_dtdh.html",
+      "bytes": 13844,
+      "sha256": "27e23682b5ef5a46e61415180d545ed85872235b83ba611e4f4f1b6fc5213aff"
+    }
+  ],
+  "notes": [
+    "Raw scalar sort; no normalization of Kanji literal, no collapsed compatibility glyphs.",
+    "First source stroke_count is accepted count; classical radical only, source frequency ranking (this snapshot 1–2501, beyond older DTD description).",
+    "Japanese on/kun/name readings and English meanings only, exact strings in source order with stable exact deduplication; reading/meaning group associations flattened. No SKIP, other query/dictionary codes, legacy JLPT, or other language meanings.",
+    "hanViet is Unihan kVietnamese only (pronunciation in Quoc ngu, not a translation or necessarily strictly Sino-Vietnamese); NFC display normalization; null means unavailable.",
+    "Grade 1–6 school grades, 8 other Joyo, 9/10 Jinmeiyo; no official modern JLPT labels.",
+    "Monthly source refresh required per EDRDG license; run importer on verified official snapshots, compare counts/pins, update manifest and release caches."
+  ]
+}

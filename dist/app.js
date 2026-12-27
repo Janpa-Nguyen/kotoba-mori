@@ -5,7 +5,7 @@ const minute = 60000;
 const day = 1440 * minute;
 const ratings = ["Quên", "Khó", "Nhớ", "Dễ"];
 const repeatAfterCards = [3, 6];
-const titles = {shadowing:"Luyện nhại", home: "Học hôm nay", learn: "Buổi học", progress: "Tiến độ", context: "Thực hành ngữ cảnh", settings: "Cài đặt", classic: "Tổng quan cũ", kanji: "Kanji", "kanji-n4": "Kanji N4", review: "Ôn tập", cards: "Thư viện thẻ", practice: "Luyện tập", memory: "Bản đồ trí nhớ", flow: "Lộ trình học", studio: "Learning Studio"};
+const titles = {shadowing:"Luyện nhại", home: "Học hôm nay", learn: "Buổi học", progress: "Tiến độ", context: "Thực hành ngữ cảnh", settings: "Cài đặt", classic: "Tổng quan cũ", kanji: "Thư viện", "kanji-n4": "Kanji N4", review: "Ôn tập", cards: "Thư viện thẻ", practice: "Luyện tập", memory: "Bản đồ trí nhớ", flow: "Lộ trình học", studio: "Learning Studio"};
 const byId = id => document.getElementById(id);
 const view = byId("view");
 const editor = byId("editor");
@@ -313,12 +313,9 @@ function kanjiFolderTile() {
 function renderKanjiFolder() {
   const lessons = data.decks.filter(isKanjiLesson)
     .sort((a, b) => a.name.localeCompare(b.name, "vi", {numeric: true}));
-  view.innerHTML = `
-    <div class="folder-nav"><a class="quiet" href="#home">Về Tổng quan</a>
-      <span class="subtle">${lessons.length} bài Kanji</span></div>
-    ${lessons.length
-      ? '<section class="decks" aria-label="Các bài Kanji">' + lessons.map(deckTile).join("") + '</section>'
-      : '<p class="panel subtle">Chưa có bài Kanji. Bạn có thể nhập bộ thẻ bằng Khôi phục bản sao.</p>'}`;
+  view.innerHTML = '<div id="km-character-library"></div>' +
+    (lessons.length ? '<details class="panel km-char-lessons"><summary>Bài Kanji của bạn</summary><section class="decks" aria-label="Các bài Kanji">' + lessons.map(deckTile).join("") + '</section></details>' : '');
+  kmCharacterLibrary.mount(byId("km-character-library"), {cards:data.cards,n4:studioN4Lessons});
 }
 
 function mixedDeckPicker() {
@@ -461,7 +458,7 @@ function renderCards() {
     <div class="section-head library-head"><div><h2>Kho từ</h2></div><button class="secondary" data-km-library-study>Học bộ đã lọc →</button></div>
     <div class="filters"><input type="search" id="search" placeholder="Tìm từ, cách đọc hoặc nghĩa…" aria-label="Tìm thẻ" value="${escapeText(query)}">
     <select id="library-deck" aria-label="Lọc theo bộ thẻ">${deckOptions(deckFilter)}</select></div>
-    <div class="km-library-tools"><a class="quiet" href="#kanji">Thư mục Kanji</a><button class="quiet" data-km-backup>Nhập thẻ / sao lưu</button></div><p id="card-count" class="help" style="margin-bottom:10px"></p><div class="rows" id="card-rows"></div>
+    <div class="km-library-tools"><a class="quiet" href="#kanji">Tất cả chữ</a><button class="quiet" data-km-backup>Nhập thẻ / sao lưu</button></div><p id="card-count" class="help" style="margin-bottom:10px"></p><div class="rows" id="card-rows"></div>
   </section>`;
   renderRows();
 }

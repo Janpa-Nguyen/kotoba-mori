@@ -1,0 +1,14 @@
+KANJIDIC2-derived character library (Japanese readings and English meanings)
+Copyright James William Breen and Electronic Dictionary Research and Development Group.
+Adapted data: CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
+EDRDG project: https://www.edrdg.org/wiki/KANJIDIC_Project.html
+License conditions: https://www.edrdg.org/edrdg/licence.html
+Official source: https://www.edrdg.org/kanjidic/kanjidic2.xml.gz
+Source data selection, compact arrangement, field flattening and exact duplicate removal; no third-party query codes or non-English definitions.
+Unicode 18.0.0 Unihan kVietnamese and UCD kana script data: Copyright Unicode, Inc.
+Unicode License V3; full notice in UNICODE-LICENSE.txt, https://www.unicode.org/license.txt
+kVietnamese is a reading in Quoc ngu, not a Vietnamese meaning.
+The combined adapted kanjidic data is distributed under CC BY-SA 4.0 with Unicode notice retained.
+The separate UCD kana-script data is under Unicode License V3.
+Neither source endorses Kotoba Mori. Dates, source pins, schema and transformations are in manifest.json.
+Regular refresh: at least monthly obtain official source snapshots at the URLs above/manifest, verify versions and licensing, generate with import-kanjidic.ps1 to a new review folder, check all assertions and -Verify; compare coverage and hashes, update version and cache pins before release. Do not publish stale/failed imports.
