@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify public source and reproduce exact V264 pack from authorized local release inputs.
+"""Verify public source and reproduce exact V265 pack from authorized local release inputs.
 No network, provider calls, secret reads outside the supplied release directory, or overwrite.
 """
 from pathlib import Path,PurePosixPath
@@ -40,8 +40,8 @@ def ownmap(rows):
 def prodmap(rows,prefix=''):
  return hashlib.sha256(''.join(r['sha256']+'  '+r['path'][len(prefix):]+'\n' for r in rows).encode()).hexdigest()
 def manifest():
- m=json.loads((ROOT/'release/v264-manifest.json').read_bytes())
- if m.get('schema')!=1 or m.get('release')!='V264' or m.get('fullPackedRuntimeIncludedInGit') is not False:raise ValueError('unexpected release manifest')
+ m=json.loads((ROOT/'release/v265-manifest.json').read_bytes())
+ if m.get('schema')!=1 or m.get('release')!='V265' or m.get('fullPackedRuntimeIncludedInGit') is not False:raise ValueError('unexpected release manifest')
  rows=m['records'];paths=[r['path'] for r in rows]
  if paths!=sorted(paths) or len(set(x.casefold() for x in paths))!=len(paths):raise ValueError('duplicate or unsorted paths')
  repo_paths=set()
@@ -109,13 +109,13 @@ def main():
  a=p.parse_args();m=manifest();n=verify_repo(m)
  if a.verify_repo:
   if a.output:p.error('--output only for --materialize')
-  print(f'PASS public source snapshot: {n} mapped files + 4 SDK recipe files; no provider or deploy. V264 private/asset inputs are not included.')
+  print(f'PASS public source snapshot: {n} mapped files + 4 SDK recipe files; no provider or deploy. V265 private/asset inputs are not included.')
  elif a.verify_pack:
   if a.output:p.error('--output only for --materialize')
-  verify_pack(m,a.verify_pack);print(f'PASS owner-controlled exact V264 packed release: {m["counts"]["packedFiles"]} files, {m["counts"]["packedBytes"]} bytes.')
+  verify_pack(m,a.verify_pack);print(f'PASS owner-controlled exact V265 packed release: {m["counts"]["packedFiles"]} files, {m["counts"]["packedBytes"]} bytes.')
  else:
   if not a.output:p.error('--materialize requires --output')
-  materialize(m,a.materialize,a.output);print('PASS materialized exact V264 release; no deployment.')
+  materialize(m,a.materialize,a.output);print('PASS materialized exact V265 release; no deployment.')
 if __name__=='__main__':
  try:main()
  except (ValueError,OSError,KeyError,TypeError) as e:print('STOP: '+str(e),file=sys.stderr);sys.exit(1)

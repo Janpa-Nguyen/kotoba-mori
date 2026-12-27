@@ -8,7 +8,7 @@ function theme(){try{const mode=localStorage.getItem('kotoba-mori-theme'),s=JSON
 theme();
 function status(text,state='idle'){const el=$('status');el.textContent=text;el.dataset.state=state;}
 function normalizedJapanese(text){return text.replace(/([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}々〆ー、。！？「」『』（）・：；]) (?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}々〆ー、。！？「」『』（）・：；])/gu,'$1');}
-function displayRaw(){if(rawText===null)return;result.value=rawIsJapanese&&$('normalizeJP').checked?normalizedJapanese(rawText):rawText;edited=false;priorText=!!result.value;count();}
+function displayRaw(){if(rawText===null)return;result.value=rawIsJapanese&&$('normalizeJP').checked?normalizedJapanese(rawText):rawText;edited=false;priorText=!!result.value;count();result.dispatchEvent(new Event('kotoba:ocr-selection-reset'));}
 function count(){ $('count').textContent=Array.from(result.value).length.toLocaleString('vi-VN')+' ký tự';$('copy').disabled=!result.value; }
 function controls(){const running=!!active,ready=!!source&&!!selection;$('recognize').disabled=!ready||running;$('recognizeAi').disabled=!ready||running;$('visionPrevious').hidden=!previousSnapshot;$('visionPrevious').disabled=running;$('cancel').hidden=!running;$('imageClear').hidden=!source;$('lang').disabled=running;$('photoMode').disabled=running;$('layout').disabled=running||$('lang').value==='jpn_vert';$('normalizeJP').disabled=running;result.readOnly=running;for(const id of ['zoomOut','zoomFit','zoomIn','fullCrop','cropMode','panMode','applyCrop','cropX','cropY','cropW','cropH'])$(id).disabled=!ready||running;surface.classList.toggle('locked',running);$('progress').hidden=!running;}
 function resetProgress(){const el=$('progress');el.removeAttribute('value');}
@@ -52,7 +52,7 @@ function cloudCrop(){
  });
 }
 function captureSnapshot(){return {value:result.value,rawText,rawIsJapanese,edited,resultSource,lang:result.lang,normalized:$('normalizeJP').checked,hidden:$('normalizeWrap').hidden}}
-function restoreSnapshot(s){result.value=s.value;rawText=s.rawText;rawIsJapanese=s.rawIsJapanese;edited=s.edited;resultSource=s.resultSource;result.lang=s.lang;$('normalizeJP').checked=s.normalized;$('normalizeWrap').hidden=s.hidden;priorText=!!result.value;count();controls();}
+function restoreSnapshot(s){result.value=s.value;rawText=s.rawText;rawIsJapanese=s.rawIsJapanese;edited=s.edited;resultSource=s.resultSource;result.lang=s.lang;$('normalizeJP').checked=s.normalized;$('normalizeWrap').hidden=s.hidden;priorText=!!result.value;count();controls();result.dispatchEvent(new Event('kotoba:ocr-selection-reset'));}
 $('visionPrevious').onclick=()=>{if(active||!previousSnapshot)return;const old=previousSnapshot;previousSnapshot=captureSnapshot();restoreSnapshot(old);status(resultSource==='ai'?'Đang xem bản AI Gemini · đối chiếu ảnh.':'Đang xem bản trước · chưa thay đổi.','warn');};
 function confirmEligibility(signal){
  const d=$('visionEligibilityDialog'),adult=$('visionEligibilityAdult'),minor=$('visionEligibilityMinor'),terms=$('visionEligibilityTerms'),yes=$('visionEligibilityYes'),no=$('visionEligibilityNo');
@@ -80,16 +80,21 @@ $('recognizeAi').onclick=async()=>{
  if(active||!source||!selection)return;
  const id=++sequence,controller=new AbortController(),signal=controller.signal;
  const lang=$('lang').value,layout=Number($('layout').value);active={id,controller,cloud:true};controls();resetProgress();status('Đang kiểm tra quyền dùng AI…');
+ let v=null,declarationContext=null;
  try{
-  const v=await import('/ocr/vision-client.js'),auth=await v.session(signal);if(active?.id!==id)return;
-  if(declarationCurrent?.()!==true)declarationCurrent=null;
-  let declared=declarationCurrent!==null&&auth.isCurrent?.()===true;
+  v=await import('/ocr/vision-client.js');const auth=await v.session(signal);if(active?.id!==id)return;
+  const cacheReady=v.DECLARATION_CACHE_VERSION==='ocr-declaration-session-v3'&&typeof v.declarationContext==='function'&&typeof v.rememberConfirmedDeclaration==='function'&&typeof v.forgetDeclaration==='function';
+  declarationContext=cacheReady?await v.declarationContext(auth,signal):null;if(active?.id!==id)return;if(auth.isCurrent?.()!==true)throw Error('vision-auth');
+  if(!declarationCurrent||declarationCurrent.isCurrent?.()!==true||!declarationContext?.fingerprint||!declarationContext?.revision||declarationCurrent.fingerprint!==declarationContext.fingerprint||declarationCurrent.revision!==declarationContext.revision)declarationCurrent=null;
+  let declared=declarationContext?.remembered===true||declarationCurrent!==null;
   let availability=await v.available(auth,signal,declared);if(active?.id!==id)return;if(auth.isCurrent?.()!==true)throw Error('vision-auth');
   if(availability.eligibilityRequired===true){
-   declarationCurrent=null;
+   declarationCurrent=null;if(cacheReady)v.forgetDeclaration(declarationContext);
    if(!await confirmEligibility(signal)||active?.id!==id){if(active?.id===id){end();status('Chưa xác nhận điều kiện AI. Bạn vẫn dùng được OCR cục bộ.','warn')}return}
    status('Đang xác nhận điều kiện AI…');availability=await v.available(auth,signal,true);if(active?.id!==id)return;if(auth.isCurrent?.()!==true)throw Error('vision-auth');
-   if(availability.declared!==true)throw Error('vision-unavailable');declarationCurrent=auth.isCurrent;declared=true;
+   if(availability.declared!==true)throw Error('vision-unavailable');
+   if(cacheReady&&declarationContext?.fingerprint&&declarationContext?.revision){declarationCurrent={fingerprint:declarationContext.fingerprint,revision:declarationContext.revision,isCurrent:auth.isCurrent};v.rememberConfirmedDeclaration(auth,declarationContext,availability);}
+   declared=true;
   }
   const crop=await cloudCrop();if(active?.id!==id)return;if(auth.isCurrent?.()!==true)throw Error('vision-auth');
   if(!await confirmVision(crop,signal,availability.disclosure)||active?.id!==id){if(active?.id===id){end();status('Đã hủy. Chưa gửi vùng ảnh; bản trước giữ nguyên.','warn')}return}
@@ -102,7 +107,7 @@ $('recognizeAi').onclick=async()=>{
   status('AI Gemini · '+(m.uncertain||m.text.includes('〔?〕')?'〔?〕 là chữ chưa đọc rõ. ':'')+'Đối chiếu với ảnh.','warn');
  }catch(e){
   if(active?.id!==id)return;end();
-  if(['vision-auth','groq-auth','vision-denied','vision-unavailable','vision-eligibility-required'].includes(e?.message))declarationCurrent=null;
+  if(['vision-auth','groq-auth','vision-denied','vision-unavailable','vision-eligibility-required'].includes(e?.message)){declarationCurrent=null;v?.forgetDeclaration?.(declarationContext);}
   const msg={'vision-auth':'Cần đăng nhập Kotoba để dùng AI.','groq-auth':'Cần đăng nhập Kotoba để dùng AI.','vision-eligibility-required':'Cần xác nhận điều kiện 18+ và điều khoản AI. OCR cục bộ vẫn dùng được.','vision-denied':'Tài khoản chưa đủ điều kiện AI 18+ tại Việt Nam. Bạn vẫn dùng được OCR cục bộ.','vision-too-large':'Vùng cắt vượt giới hạn AI. Chọn vùng nhỏ hơn.','vision-rate-limit':'Đã đạt giới hạn AI. Chờ hoặc dùng OCR cục bộ.','vision-duplicate':'Yêu cầu này đã được ghi nhận. Không tự gửi lại.','vision-invalid-crop':'Vùng cắt chưa hợp lệ.','vision-unavailable':'AI trực tuyến chưa sẵn sàng. Bạn vẫn dùng được OCR cục bộ.'};
   const kind=e?.message,after=e?.phase==='recognize';
   const transport=kind==='vision-transport'?(after?'Chưa nhận được kết quả Gemini. Không tự gửi lại.':'Không kết nối được Gemini. Chưa gửi ảnh.'):kind==='vision-response-unreadable'?(after?'Không đọc được kết quả Gemini. Không tự gửi lại.':'Phản hồi kiểm tra Gemini không hợp lệ. Chưa gửi ảnh.'):kind==='vision-failed'?'Gemini không trả kết quả hợp lệ.':null;
@@ -110,6 +115,6 @@ $('recognizeAi').onclick=async()=>{
  }
 };
 
-$('lang').onchange=()=>{if($('lang').value==='jpn_vert')$('layout').value='5';else if($('layout').value==='5')$('layout').value='6';controls();};$('normalizeJP').onchange=()=>{if(rawText===null)return;if(edited&&!confirm('Khôi phục văn bản OCR sẽ thay phần đã chỉnh. Tiếp tục?')){$('normalizeJP').checked=!$('normalizeJP').checked;return;}displayRaw();};$('cancel').onclick=()=>cancel();result.addEventListener('input',()=>{edited=true;priorText=!!result.value;count();});$('copy').onclick=async()=>{if(!result.value)return;try{await navigator.clipboard.writeText(result.value);status('Đã sao chép văn bản.','ok');}catch{result.focus();result.select();try{if(document.execCommand('copy')){status('Đã sao chép văn bản.','ok');return;}}catch{}status('Văn bản đã được chọn. Nhấn Ctrl + C để sao chép.','warn');}};
+$('lang').onchange=()=>{if($('lang').value==='jpn_vert')$('layout').value='5';else if($('layout').value==='5')$('layout').value='6';controls();};$('normalizeJP').onchange=()=>{if(rawText===null)return;if(edited&&!confirm('Khôi phục văn bản OCR sẽ thay phần đã chỉnh. Tiếp tục?')){$('normalizeJP').checked=!$('normalizeJP').checked;return;}displayRaw();};$('cancel').onclick=()=>cancel();result.addEventListener('input',()=>{edited=true;priorText=!!result.value;count();});$('copy').onclick=async()=>{if(!result.value)return;try{await navigator.clipboard.writeText(result.value);status('Đã sao chép văn bản.','ok');}catch{result.focus();result.select();result.dispatchEvent(new Event('kotoba:ocr-selection-reset'));try{if(document.execCommand('copy')){status('Đã sao chép văn bản.','ok');return;}}catch{}status('Văn bản đã được chọn. Nhấn Ctrl + C để sao chép.','warn');}};
 window.addEventListener('pagehide',e=>{if(active)cancel('Đã dừng khi rời trang.');else killEngine();if(!e.persisted&&objectURL){URL.revokeObjectURL(objectURL);objectURL=null;}});window.addEventListener('pageshow',e=>{if(e.persisted){fit();controls();count();}});$('pickBtn').disabled=false;$('pasteBtn').disabled=false;status('Chọn ảnh để bắt đầu.');controls();count();
 })();

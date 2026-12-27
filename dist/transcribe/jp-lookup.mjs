@@ -9,7 +9,7 @@ function boxRect(nodeOrRange){
 export function selectedTranscript(rows,doc=document){
  const active=doc.activeElement;
  if(active?.matches?.('textarea')&&rows.contains(active)&&typeof active.selectionStart==='number'&&active.selectionEnd>active.selectionStart){
-  return {text:active.value.slice(active.selectionStart,active.selectionEnd),rect:boxRect(active)};
+  return {text:active.value.slice(active.selectionStart,active.selectionEnd),rect:boxRect(active),...(active===rows?{field:active,start:active.selectionStart,end:active.selectionEnd,value:active.value}:{})};
  }
  const sel=doc.getSelection?.();
  if(!sel||!sel.rangeCount||sel.isCollapsed)return null;
@@ -26,8 +26,8 @@ export function selectedTranscript(rows,doc=document){
  }
  return pieces.length?{text:pieces.join('\n'),rect:boxRect(range)}:null;
 }
-export function installJapaneseSelection(doc=document,win=window){
- const rows=doc.getElementById('rows');if(!rows||doc.getElementById('kmJpLookup'))return null;
+export function installJapaneseSelection(doc=document,win=window,rows=doc.getElementById('rows')){
+ if(!rows||doc.getElementById('kmJpLookup'))return null;
  const panel=doc.createElement('section');
  panel.id='kmJpLookup';panel.className='jp-lookup';panel.hidden=true;
  panel.setAttribute('role','region');panel.setAttribute('aria-labelledby','jpLookupTitle');
@@ -36,7 +36,9 @@ export function installJapaneseSelection(doc=document,win=window){
  const $=id=>doc.getElementById(id);
  const source=$('jpLookupSource'),read=$('jpLookupReading'),note=$('jpLookupReadingNote'),translation=$('jpLookupTranslation'),enable=$('jpLookupEnable'),retry=$('jpLookupReadRetry');
  let active=null,seq=0,timer,down=false,inside=false,dismissed=null,worker=null,readTimer,translator=null,creating=null,abort=null;
- const isCurrent=id=>active?.id===id;
+ const field=rows.matches?.('textarea#result')?rows:null;
+ const key=s=>s.field?JSON.stringify([s.start,s.end,s.text]):s.text;
+ const isCurrent=id=>active!==null&&active.id===id&&(!active.field||(active.field.value===active.value&&active.field.selectionStart===active.start&&active.field.selectionEnd===active.end));
  const tell=(id,message,button=false,buttonText='Bật dịch trên máy')=>{if(!isCurrent(id))return;translation.textContent=message;enable.hidden=!button;enable.textContent=buttonText;};
  const readFail=id=>{if(!isCurrent(id))return;read.textContent='Chưa đọc được hiragana.';note.textContent='Không mở được từ điển cục bộ. Hãy thử lại khi có kết nối.';retry.hidden=false;};
  function clearReading(){
@@ -44,7 +46,7 @@ export function installJapaneseSelection(doc=document,win=window){
   if(worker){try{worker.terminate()}catch{}worker=null;}
  }
  function hide(remember=true){
-  if(remember&&active)dismissed=active.text;
+  if(remember&&active)dismissed=key(active);
   active=null;seq++;panel.hidden=true;clearTimeout(timer);clearTimeout(readTimer);
   abort?.abort();abort=null;
  }
@@ -127,8 +129,8 @@ export function installJapaneseSelection(doc=document,win=window){
  }
  function show(snapshot){
   if(!snapshot.text.trim()||!HAS_JP.test(snapshot.text))return;
-  if(active?.text===snapshot.text)return;
-  const id=++seq;active={id,text:snapshot.text};abort?.abort();abort=null;panel.hidden=false;
+  if(active&&key(active)===key(snapshot)&&(!snapshot.field||active.value===snapshot.value))return;
+  const id=++seq;active={id,...snapshot};abort?.abort();abort=null;panel.hidden=false;
   const height=win.visualViewport?.height||win.innerHeight||800;
   panel.dataset.placement=snapshot.rect&&(snapshot.rect.top+snapshot.rect.bottom)/2>height*((win.innerWidth||1000)<=600?.50:.58)?'top':'bottom';
   source.textContent=snapshot.text.length>MAX?snapshot.text.slice(0,250)+'…':snapshot.text;read.textContent='';note.textContent='';translation.textContent='';enable.hidden=true;retry.hidden=true;
@@ -143,17 +145,20 @@ export function installJapaneseSelection(doc=document,win=window){
   if(panel.contains(doc.activeElement)||(sel?.anchorNode&&panel.contains(sel.anchorNode)))return;
   const snapshot=selectedTranscript(rows,doc);
   if(!snapshot||!snapshot.text.trim()||!HAS_JP.test(snapshot.text)){dismissed=null;hide(false);return;}
-  if(snapshot.text===dismissed)return;
+  if(key(snapshot)===dismissed)return;
   show(snapshot);
  }
  function schedule(ms=120){clearTimeout(timer);timer=setTimeout(capture,ms)}
  doc.addEventListener('selectionchange',()=>schedule(150));
  rows.addEventListener('select',()=>schedule(50),true);
  rows.addEventListener('input',e=>{if(e.target?.matches?.('textarea')&&active)hide(false)},true);
+ // OCR writes textarea.value directly when recognition/previous result replaces the draft.
+ // Suppress programmatic selections (including the existing copy fallback) until a new user selection.
+ if(field)field.addEventListener('kotoba:ocr-selection-reset',()=>{const s=selectedTranscript(rows,doc);hide(false);dismissed=s?key(s):null;});
  if(typeof win.MutationObserver==='function')new win.MutationObserver(records=>{if(active&&records.some(r=>r.removedNodes.length>0))hide(false)}).observe(rows,{childList:true});
  doc.addEventListener('pointerdown',e=>{
   if(panel.contains(e.target)){inside=true;return;}
-  inside=false;down=rows.contains(e.target);if(down)dismissed=null;else if(!panel.hidden)hide();
+  inside=false;down=rows.contains(e.target);if(down){dismissed=null;if(field&&!panel.hidden)hide(false);}else if(!panel.hidden)hide();
  },true);
  doc.addEventListener('pointerup',()=>{if(inside){setTimeout(()=>{inside=false;const s=selectedTranscript(rows,doc);if(s?.text&&s.text!==active?.text)schedule(10)},75);return}down=false;schedule(35)},true);
  doc.addEventListener('pointercancel',()=>{down=false;inside=false;schedule(80)},true);
@@ -174,4 +179,4 @@ export function installJapaneseSelection(doc=document,win=window){
  win.addEventListener('pagehide',()=>{hide(false);clearReading();try{translator?.destroy()}catch{}translator=null;});
  return {capture,hide};
 }
-if(typeof window!=='undefined'&&typeof document!=='undefined')installJapaneseSelection();
+if(typeof window!=='undefined'&&typeof document!=='undefined')installJapaneseSelection(document,window,document.getElementById('rows')||document.querySelector('textarea#result'));

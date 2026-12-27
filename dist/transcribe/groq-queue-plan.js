@@ -1,22 +1,22 @@
 // Long-file plan is separate from the unchanged P3 <=25min plan.
 import {planSamples,mergeResults,preserveReviewRows,HZ,MAX_SAMPLES} from './groq-plan.js';
 export const QUEUE_MAX=60*60*HZ, SEAM=HZ;
-export function planQueue(n){
+export function planQueue(n,planVersion){
  if(!Number.isSafeInteger(n)||n<=MAX_SAMPLES||n>QUEUE_MAX)throw Error('queue-duration');
  let count=2;while(n>count*MAX_SAMPLES-2*(count-1)*SEAM)count++;
  const parts=[];let billed=0,requests=0;
  for(let i=0;i<count;i++){
   const coreA=Math.floor(i*n/count),coreB=Math.floor((i+1)*n/count),from=Math.max(0,coreA-SEAM),to=Math.min(n,coreB+SEAM);
-  const plan=planSamples(to-from);billed+=plan.billed;requests+=plan.chunks.length;
+  const plan=planSamples(to-from,planVersion);billed+=plan.billed;requests+=plan.chunks.length;
   parts.push({index:i,coreA,coreB,from,to,plan});
  }
  return {samples:n,duration:n/HZ,parts,billed,requests};
 }
 // The legacy long-only exported plan remains unchanged. Durable entry
 // extends it with exactly one original short part, no artificial seam.
-export function planDurableQueue(n){
- if(n>MAX_SAMPLES)return planQueue(n);
- const plan=planSamples(n);
+export function planDurableQueue(n,planVersion){
+ if(n>MAX_SAMPLES)return planQueue(n,planVersion);
+ const plan=planSamples(n,planVersion);
  return {samples:n,duration:n/HZ,parts:[{index:0,coreA:0,coreB:n,from:0,to:n,plan}],billed:plan.billed,requests:plan.chunks.length};
 }
 const mid=w=>(w.start+w.end)/2,norm=t=>t.replace(/\s+/gu,'');

@@ -1,13 +1,16 @@
 // Shared deterministic PCM plan (no network): 55 s core + 1 s each side, exact integer samples.
 export const HZ=16000, CORE=55*HZ, PAD=HZ, MAX_SAMPLES=25*60*HZ;
-export function planSamples(n){
+export const PCM130_PLAN='pcm130-v2', PCM130_CORE=130*HZ;
+export function planSamples(n,planVersion){
+ if(planVersion!==undefined&&planVersion!==PCM130_PLAN)throw Error('invalid-plan-version');
+ const core=planVersion===PCM130_PLAN?PCM130_CORE:CORE;
  if(!Number.isSafeInteger(n)||n<HZ*.1||n>MAX_SAMPLES)throw Error('invalid-duration');
  const chunks=[];let billed=0;
- for(let a=0;a<n;a+=CORE){
-  const b=Math.min(n,a+CORE),from=Math.max(0,a-PAD),to=Math.min(n,b+PAD),sec=Math.max(10,Math.ceil((to-from)/HZ));
+ for(let a=0;a<n;a+=core){
+  const b=Math.min(n,a+core),from=Math.max(0,a-PAD),to=Math.min(n,b+PAD),sec=Math.max(10,Math.ceil((to-from)/HZ));
   billed+=sec;chunks.push({index:chunks.length,coreA:a,coreB:b,from,to,samples:to-from,bytes:44+2*(to-from),billed:sec})
  }
- return {samples:n,duration:n/HZ,chunks,billed};
+ return {samples:n,duration:n/HZ,chunks,billed,...(planVersion!==undefined?{planVersion}:{})};
 }
 const norm=t=>t.replace(/\s+/gu,''),mid=w=>(w.start+w.end)/2;
 const finite=Number.isFinite;

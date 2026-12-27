@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
-import {validateWav,normalize,MODELS,validPolicy} from './groq-core.mjs';
-import {planSamples,HZ} from '../site/transcribe/groq-plan.js';
+import {validateWav,normalize,MODELS,validPolicy,MAX_SECONDS,MAX_BYTES,PCM130_MAX_SECONDS,PCM130_MAX_BYTES} from './groq-core.mjs';
+import {planSamples,HZ,PCM130_PLAN} from '../site/transcribe/groq-plan.js';
 import {FIXTURE_MANIFEST,FIXTURE_HASHES,ARMS,MODEL,LANG,SECONDS,REQUESTS,MICROS,BENCH_ID,OUTPUT_MAX_BYTES,verifiedFixture,validBenchmarkAuthorization,sameAuthorization,waveIndices,BENCHMARK_STALE_MS} from './groq-benchmark-fixed.mjs';
 const HOUR=3600000,DAY=24*HOUR,MONTH=31*DAY;
 // Whole UTC hour boundaries equal whole ICT hour boundaries (UTC+7).
@@ -18,7 +18,8 @@ export const REBIND_V261=Object.freeze({previousDeployment:'__PRIVATE_RELEASE_PI
 // Exact nonsecret V262 incumbent; same policy, existing ledger only.
 export const REBIND_V263=Object.freeze({previousDeployment:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkOriginDeployment:'__PRIVATE_RELEASE_PIN_REQUIRED__',previousBinding:'__PRIVATE_RELEASE_PIN_REQUIRED__',previousSeal:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkBinding:'__PRIVATE_RELEASE_PIN_REQUIRED__',benchmarkDigest:'__PRIVATE_RELEASE_PIN_REQUIRED__'});
 export const REBIND_V264=Object.freeze({"previousDeployment":"__PRIVATE_RELEASE_PIN_REQUIRED__","benchmarkOriginDeployment":"__PRIVATE_RELEASE_PIN_REQUIRED__","previousBinding":"__PRIVATE_RELEASE_PIN_REQUIRED__","previousSeal":"__PRIVATE_RELEASE_PIN_REQUIRED__","benchmarkBinding":"__PRIVATE_RELEASE_PIN_REQUIRED__","benchmarkDigest":"__PRIVATE_RELEASE_PIN_REQUIRED__"});
-const parkedEpoch=e=>e===20||e===22||e===24||e===26||e===28;
+export const REBIND_V265=Object.freeze({"previousDeployment":"__PRIVATE_RELEASE_PIN_REQUIRED__","benchmarkOriginDeployment":"__PRIVATE_RELEASE_PIN_REQUIRED__","previousBinding":"__PRIVATE_RELEASE_PIN_REQUIRED__","previousSeal":"__PRIVATE_RELEASE_PIN_REQUIRED__","benchmarkBinding":"__PRIVATE_RELEASE_PIN_REQUIRED__","benchmarkDigest":"__PRIVATE_RELEASE_PIN_REQUIRED__"});
+const parkedEpoch=e=>e===20||e===22||e===24||e===26||e===28||e===30;
 // Fixed application-local scope, NOT a fabricated provider organization ID.
 // One durable shared quota ledger for every approved same-project key and model.
 export const configBinding=({authProject,database,ownerUid,origin,keys,wif,admission='owner-only',benchmarkAuthorization=null})=>{
@@ -55,7 +56,7 @@ const successor=(base,prior)=>sha(JSON.stringify(['restart-v1',base,prior]));
 // Only a fresh, explicitly selected run gets a distinct signature; exact
 // source remains available for signed recovery, quota and per-index dedup.
 const independentSignature=(base,id)=>sha(JSON.stringify(['independent-run-v1',base,id]));
-const independentEpoch=e=>e===26||e===28;
+const independentEpoch=e=>e===26||e===28||e===30;
 const runUUID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const P_LIMIT=4,slotOutcomes=['pending','complete','cancelled','429','401','spend','unknown'];
 const rank={cancelled:1,'429':2,'401':3,spend:4,unknown:5};
@@ -67,7 +68,11 @@ const resumable=j=>j?.state==='active'||j?.state==='parked';
 // keep their original single-dispatch semantics until separately rebound.
 // The scalar active field remains a deterministic summary/fence; ownership
 // is derived from the exact validated active jobs and unique key leases.
-const multiJobs=s=>s?.version===11&&s.config?.epoch===28;
+const multiJobs=s=>s?.version===11&&[28,30].includes(s.config?.epoch);
+const pcm130=s=>s?.version===11&&s.config?.epoch===30;
+const jobPlan=j=>planSamples(j.samples,j.planVersion);
+const sourceDigest=(uid,model,lang,samples,hashes,planVersion)=>sha(JSON.stringify(planVersion===PCM130_PLAN?[PCM130_PLAN,uid,model,lang,samples,hashes]:[uid,model,lang,samples,hashes]));
+const versionView=j=>j.planVersion===PCM130_PLAN?{planVersion:PCM130_PLAN}:{};
 const activeRows=s=>Object.values(s.jobs||{}).filter(j=>j?.state==='active');
 const activeAnchor=s=>activeRows(s).map(j=>j.id).sort()[0]??null;
 const currentActive=(s,j)=>j?.state==='active'&&(multiJobs(s)||s.active===j.id);
@@ -85,7 +90,7 @@ const pendingGrants=s=>activeRows(s).reduce((n,j)=>n+(j.parallel?parallelPending
 // there was only one active job. Retain that guarantee without overpromising
 // future request slots to multiple ordinary jobs; funded waves reserve only
 // their actually admitted indices.
-const futureFullRequests=s=>multiJobs(s)?activeRows(s).filter(j=>!j.funded).reduce((n,j)=>n+planSamples(j.samples).chunks.length-j.attempts.length,0):0;
+const futureFullRequests=s=>multiJobs(s)?activeRows(s).filter(j=>!j.funded).reduce((n,j)=>n+jobPlan(j).chunks.length-j.attempts.length,0):0;
 
 // Structural quota is the existing one-document history limit, NOT a
 // provider quota or a new per-user limit. Commit maximum future records
@@ -108,7 +113,7 @@ export function structuralCapacity(s){
  try{
   if(!object(s)||!object(s.jobs)||!object(s.keys)||!Array.isArray(s.requests)||!Array.isArray(s.reservations)||Object.keys(s.jobs).length>120||s.requests.length>STRUCT_REQ_MAX||s.reservations.length>120)return null;
   const p=structuredClone(s),opens=Object.values(p.jobs).filter(resumable);
-  const plans=opens.map(j=>{const count=planSamples(j.samples).chunks.length;if(!Array.isArray(j.attempts)||j.attempts.length>count)throw Error('structure-plan');return {j,count}});
+  const plans=opens.map(j=>{const count=jobPlan(j).chunks.length;if(!Array.isArray(j.attempts)||j.attempts.length>count)throw Error('structure-plan');return {j,count}});
   const future=plans.reduce((n,{j,count})=>n+count-j.attempts.length,0);
   if(p.requests.length+future>STRUCT_REQ_MAX)return {ok:false,requests:p.requests.length+future,jsonBytes:null,firestoreUpperBytes:null,reservationRows:p.reservations.length};
   for(const {j,count} of plans){
@@ -192,7 +197,7 @@ function valid(s,now){
    if(![7,8,9,10,11].includes(s.version)||typeof j.previous!=='string'||!hex.test(j.previous)||typeof j.sourceSignature!=='string'||!hex.test(j.sourceSignature)||!restartable(prior)||!sameSource(prior,j.uid,j.model,j.lang,j.samples,j.sourceSignature)||
     j.signature!==successor(j.sourceSignature,j.previous)||j.at<prior.closedAt||j.epoch<prior.epoch||j.id===j.previous)return false;
   }
-  let plan;try{plan=planSamples(j.samples)}catch{return false}
+  let plan;try{plan=jobPlan(j)}catch{return false}
   if(j.billed!==plan.billed||j.micros!==totalCost(plan,j.model)||!int(j.next,0,plan.chunks.length)||!Array.isArray(j.attempts)||j.attempts.length>plan.chunks.length||j.attempts.some((t,i)=>!int(t,j.at,s.clock)||i>0&&t<j.attempts[i-1]))return false;
   admitted.push(...j.attempts);
   const reservation=s.reservations.find(r=>r.id===id);
@@ -201,7 +206,8 @@ function valid(s,now){
   // exact set of admitted indices (including failed/unknown attempts), not
   // a quote of future chunks. No reservation exists before the first grant.
   const funded=j.funded,open=resumable(j),parked=j.state==='parked';
-  if(j.scheduler!==undefined&&(j.scheduler!=='multi-slot-v1'||j.epoch!==28||s.version!==11||!funded||!parallel))return false;
+  if(j.planVersion!==undefined&&(j.planVersion!==PCM130_PLAN||j.epoch!==30||s.version!==11||j.independentRun!==true||!funded||!parallel||j.scheduler!=='multi-slot-v1'))return false;
+  if(j.scheduler!==undefined&&(j.scheduler!=='multi-slot-v1'||![28,30].includes(j.epoch)||s.version!==11||!funded||!parallel))return false;
   if(funded!==undefined){
    if(s.version!==11||!parkedEpoch(j.epoch)||open&&(j.epoch!==s.config.epoch||j.configDigest!==s.policySeal||!s.config.enabled)||!parallel||plan.chunks.length<2&&j.scheduler!=='multi-slot-v1'||!sameFields(funded,open?['at']:funded.parkedClosed===true?['at','parkedClosed']:['at'])||
     !int(funded.at,j.at,open?s.clock:j.closedAt)||j.attempts.some(t=>t>funded.at)||
@@ -214,7 +220,7 @@ function valid(s,now){
    if(!parked){activeCount++;if(multiJobs(s)){if(activeKeys.has(j.key))return false;activeKeys.add(j.key);activeIds.push(id)}else if(s.active!==id)return false;}
    if(j.next>=plan.chunks.length||j.closedAt!==undefined||!parallel&&j.attempts.length!==j.next+(j.inFlight!==null?1:0)||
     !Array.isArray(j.hashes)||j.hashes.length!==plan.chunks.length||j.hashes.some(h=>typeof h!=='string'||!hex.test(h))||
-    sourceSignature(j)!==sha(JSON.stringify([j.uid,j.model,j.lang,j.samples,j.hashes]))||
+    sourceSignature(j)!==sourceDigest(j.uid,j.model,j.lang,j.samples,j.hashes,j.planVersion)||
     (expectedCharge.seconds?(!reservation||reservation.at!==(funded?funded.at:j.at)):reservation!==undefined)||
     !parallel&&(j.cancel&&j.inFlight===null||(j.inFlight!==null&&j.inFlight!==j.next)||!(j.next===0&&j.inFlight===null||j.inFlight===plan.chunks.length-1?j.prevOverlap===null:typeof j.prevOverlap==='string'&&hex.test(j.prevOverlap))))return false;
   }else{
@@ -358,8 +364,11 @@ function fundedView(s,j,now){
  if(turnBusy(s,j))return {fundedCount:known.length,eligible:[],retryAfter:5,waitKind:'turn'};
  if(multiJobs(s)&&pendingGrants(s)>=P_LIMIT)return {fundedCount:known.length,eligible:[],retryAfter:1,waitKind:'turn'};
  if(j.state==='parked'&&(s.keys[j.key]||0)>now)return {fundedCount:known.length,eligible:[],retryAfter:wait(s.keys[j.key],now),waitKind:'key'};
+ const modernRPM=pcm130(s)&&j.planVersion===PCM130_PLAN;
+ const minute=modernRPM?s.requests.filter(t=>t>now-60000):[];
+ if(modernRPM&&minute.length>=s.config.policy.orgRpm)return {fundedCount:known.length,eligible:[],retryAfter:wait(Math.min(...minute)+60000,now),waitKind:'rpm'};
  const limit=multiJobs(s)?Math.min(j.parallel.limit,P_LIMIT-pendingGrants(s)):j.parallel.limit;
- return slotQuote(s,s.config.policy,now,j.uid,j.model,planSamples(j.samples),known,j.next,j.parallel.limit,j.id,limit);
+ return slotQuote(s,s.config.policy,now,j.uid,j.model,jobPlan(j),known,j.next,j.parallel.limit,j.id,limit);
 }
 function wait(t,now){return Math.max(1,Math.ceil((t-now)/1000))}
 const result=(status,code,more={})=>({status,body:{code,...more}});
@@ -382,6 +391,7 @@ function terminal(s,j,out,now,retry=0){
 function start(s,r,config,keys,now){
  const denied=authoritative(s,config,now);if(denied)return denied;const policy=s.config.policy;
  if(s.jobs[r.id]||s.signatures[r.signature]||[10,11].includes(s.version)&&r.id===BENCH_ID)return result(409,'duplicate-job');
+ if(pcm130(s)&&(r.planVersion!==PCM130_PLAN||r.independentRun!==true||r.previous)||!pcm130(s)&&r.planVersion!==undefined)return result(409,'client-update-required');
  if(r.independentRun===true){
   if(s.version!==11||!independentEpoch(config.epoch)||r.previous||typeof r.sourceSignature!=='string'||!hex.test(r.sourceSignature)||r.signature!==independentSignature(r.sourceSignature,r.id))return result(409,'invalid-manifest');
  }
@@ -394,8 +404,8 @@ function start(s,r,config,keys,now){
  retireKnownBenchmark(s,s.benchmark,now);
  if(!multiJobs(s)&&s.active||s.benchmark?.state==='active')return result(429,'job-active');
  if(s.blockUntil>now)return result(429,'quota-wait',{retryAfter:wait(s.blockUntil,now)});
- if(Object.keys(s.jobs).length>=120||[10,11].includes(s.version)&&(s.reservations.filter(r=>r.at>now-MONTH).length>=120||s.requests.length+planSamples(r.samples).chunks.length>3360||Buffer.byteLength(JSON.stringify(s))>750000))return result(429,'review-required');
- const plan=planSamples(r.samples),cost=totalCost(plan,r.model);
+ if(Object.keys(s.jobs).length>=120||[10,11].includes(s.version)&&(s.reservations.filter(r=>r.at>now-MONTH).length>=120||s.requests.length+jobPlan(r).chunks.length>3360||Buffer.byteLength(JSON.stringify(s))>750000))return result(429,'review-required');
+ const plan=jobPlan(r),cost=totalCost(plan,r.model);
  const reservations=s.reservations.filter(a=>heldActive(s,a)||a.at>now-MONTH||s.jobs[a.id]?.state==='parked');
  const fullFits=s.requests.filter(t=>t>now-DAY).length+futureFullRequests(s)+plan.chunks.length<=policy.orgRpd&&within(s,policy,now,r.uid,plan.billed,cost);
  const parkingAvailable=multiJobs(s)||!Object.values(s.jobs).some(j=>j.funded&&resumable(j));
@@ -424,7 +434,7 @@ function start(s,r,config,keys,now){
  const free=idleKeys.filter(k=>(s.keys[k]||0)<=now).sort((a,b)=>Number(parkedKeys.has(a))-Number(parkedKeys.has(b))||(s.keys[a]||0)-(s.keys[b]||0)||a.localeCompare(b));
  if(!free.length){const seconds=wait(Math.min(...idleKeys.map(k=>s.keys[k])),now);return result(429,'key-wait',{retryAfter:leased.size?Math.min(seconds,5):seconds})}
  const newJob={id:r.id,uid:r.uid,signature:r.signature,model:r.model,lang:r.lang,samples:r.samples,hashes:r.hashes,
- ...(r.previous?{previous:r.previous,sourceSignature:r.sourceSignature}:r.independentRun?{independentRun:true,sourceSignature:r.sourceSignature}:{}),...(r.parallel?{parallel:{limit:r.parallel,overlaps:r.overlaps,slots:[],closing:null}}:{}),...(funded?{funded}:{}),...(multiStart?{scheduler:'multi-slot-v1'}:{}),epoch:s.config.epoch,configDigest:policyDigest(s.config),key:free[0],state:funded?'parked':'active',next:0,inFlight:null,attempts:[],prevOverlap:null,cancel:false,at:now,billed:plan.billed,micros:cost};
+ ...versionView(r),...(r.previous?{previous:r.previous,sourceSignature:r.sourceSignature}:r.independentRun?{independentRun:true,sourceSignature:r.sourceSignature}:{}),...(r.parallel?{parallel:{limit:r.parallel,overlaps:r.overlaps,slots:[],closing:null}}:{}),...(funded?{funded}:{}),...(multiStart?{scheduler:'multi-slot-v1'}:{}),epoch:s.config.epoch,configDigest:policyDigest(s.config),key:free[0],state:funded?'parked':'active',next:0,inFlight:null,attempts:[],prevOverlap:null,cancel:false,at:now,billed:plan.billed,micros:cost};
  const newReservations=funded?reservations:[...reservations,{id:r.id,at:now,uid:r.uid,seconds:plan.billed,micros:cost}];
  if(multiJobs(s)){
   // No mutation on denied prospective capacity: store.atomic only receives
@@ -433,7 +443,7 @@ function start(s,r,config,keys,now){
   if(!structuralCapacity(trial)?.ok)return result(429,'ledger-capacity',{notDispatched:true});
  }
  s.jobs[r.id]=newJob;s.signatures[r.signature]=r.id;s.reservations=newReservations;if(!funded)claimActive(s,newJob);s.clock=now;
- return result(200,'reserved',{count:plan.chunks.length,billedSeconds:plan.billed,estimatedMicros:cost,...(r.parallel?{parallel:r.parallel}:{}),...(funded?{parked:true,budgetWave:fundedView(s,s.jobs[r.id],now)}:{})});
+ return result(200,'reserved',{...versionView(newJob),count:plan.chunks.length,billedSeconds:plan.billed,estimatedMicros:cost,...(r.parallel?{parallel:r.parallel}:{}),...(funded?{parked:true,budgetWave:fundedView(s,s.jobs[r.id],now)}:{})});
 }
 function overlapHash(body,ch,other){
  if(!other)return null;
@@ -467,8 +477,8 @@ function admitTransition(s,id,uid,i,body,config,keys,now){
   if(j.parallel.closing)return result(409,'job-closing');
   if(parallelPending(j).length>=j.parallel.limit||i>=j.next+j.parallel.limit)return result(429,'preflight-window',{retryAfter:1});
  }else if(i!==j.next)return result(409,'duplicate-or-out-of-order');
- const plan=planSamples(j.samples),ch=plan.chunks[i];
- if(!ch||body.length!==ch.bytes||validateWav(body)!==ch.samples/HZ||sha(body)!==j.hashes[i])return result(400,'chunk-mismatch');
+ const plan=jobPlan(j),ch=plan.chunks[i];
+ if(!ch||body.length!==ch.bytes||validateWav(body,j.planVersion===PCM130_PLAN?PCM130_MAX_SECONDS:MAX_SECONDS)!==ch.samples/HZ||sha(body)!==j.hashes[i])return result(400,'chunk-mismatch');
  if(j.parallel){
   // Both adjacent copies must match the SAME precommitted seam digest,
   // independent of admission/settlement order. Refuse before provider.
@@ -482,12 +492,12 @@ function admitTransition(s,id,uid,i,body,config,keys,now){
   const q=fundedView(s,j,now);
   if(!q.eligible.includes(i)){
    if(q.waitKind==='review')return result(429,'review-required');
-   const code=q.waitKind==='turn'?'preflight-turn':q.waitKind==='key'?'preflight-key':'preflight-budget';
+   const code=q.waitKind==='turn'?'preflight-turn':q.waitKind==='key'?'preflight-key':q.waitKind==='rpm'?'preflight-rpm':'preflight-budget';
    return result(429,code,{notDispatched:true,retryAfter:q.retryAfter??1});
   }
  }
  if(requests.length>=policy.orgRpd)return j.funded||multiJobs(s)?result(429,'preflight-budget',{notDispatched:true,retryAfter:wait(Math.min(...requests)+DAY,now)}):result(429,'budget-wait');
- if(minute.length>=policy.orgRpm)return result(429,'preflight-rpm',{retryAfter:wait(Math.min(...minute)+60000,now)});
+ if(minute.length>=policy.orgRpm)return result(429,'preflight-rpm',{notDispatched:true,retryAfter:wait(Math.min(...minute)+60000,now)});
  if(j.funded){
   // Reacquire one global dispatch slot and charge this exact index in the
   // SAME transaction as the pending receipt. No speculative reservation.
@@ -526,7 +536,7 @@ function settleTransition(s,id,i,out,now,retry=0){
   if(out!=='complete')closeParallel(s,j,out,now,retry);
   j.next=prefixOf(parallelComplete(j));s.clock=now;
   if(parallelPending(j).length===0){
-   if(j.parallel.closing||j.next===planSamples(j.samples).chunks.length){terminal(s,j,j.parallel.closing||'processed',now);return true;}
+   if(j.parallel.closing||j.next===jobPlan(j).chunks.length){terminal(s,j,j.parallel.closing||'processed',now);return true;}
    if(j.funded){
     const r=s.reservations.find(x=>x.id===id);if(!r)throw Error('missing-reservation');
     // Last known settlement releases the slot, retaining exact charge.
@@ -539,7 +549,7 @@ function settleTransition(s,id,i,out,now,retry=0){
  if(!currentActive(s,j)||j.inFlight!==i||j.next!==i)throw Error('unknown-state');
  if(out!=='complete'){terminal(s,j,out,now,retry);return false;}
  j.next++;j.inFlight=null;s.clock=now;
- if(j.cancel||j.next===planSamples(j.samples).chunks.length){terminal(s,j,j.cancel?'cancelled':'processed',now);return true;}
+ if(j.cancel||j.next===jobPlan(j).chunks.length){terminal(s,j,j.cancel?'cancelled':'processed',now);return true;}
  return false;
 }
 function cancel(s,id,uid,now,expected=null){
@@ -595,7 +605,7 @@ export function makeLongHandler({ownerUid,origin,keys,config,mode='owner-only',r
    const check=async()=>{const p=await authenticate();if(!p.uid)return p;
     // No admission, upload, charge, lease or quota mutation. Exact enabled
     // epoch/version via durable read, never cache success after response.
-    try{return await atomic(s=>authoritative(s,config,now())||result(200,['signed-in-queue','signed-in-queue-dialog','signed-in-queue-restart','signed-in-queue-parallel','signed-in-queue-all-parallel'].includes(mode)?'signed-in-queue-available':mode==='signed-in-password'?'signed-in-cloud-available':'owner-pilot-available',mode==='signed-in-queue-all-parallel'?{parallel:P_LIMIT,shortParallel:true,...(allowsIndependentRun?{independentRuns:true}:{}) ,...(multiJobs(s)?{multiJobs:true}:{})}:mode==='signed-in-queue-parallel'?{parallel:P_LIMIT}:{}))}catch{return unavailable()}
+    try{return await atomic(s=>authoritative(s,config,now())||result(200,['signed-in-queue','signed-in-queue-dialog','signed-in-queue-restart','signed-in-queue-parallel','signed-in-queue-all-parallel'].includes(mode)?'signed-in-queue-available':mode==='signed-in-password'?'signed-in-cloud-available':'owner-pilot-available',mode==='signed-in-queue-all-parallel'?{parallel:P_LIMIT,shortParallel:true,...(allowsIndependentRun?{independentRuns:true}:{}) ,...(multiJobs(s)?{multiJobs:true}:{}),...(pcm130(s)?{pcmPlan:PCM130_PLAN}:{})}:mode==='signed-in-queue-parallel'?{parallel:P_LIMIT}:{}))}catch{return unavailable()}
    };
    return mode!=='owner-only'?coalescedStatus(config,auth,check):check();
   }
@@ -613,7 +623,7 @@ export function makeLongHandler({ownerUid,origin,keys,config,mode='owner-only',r
      const t=now();if(!valid(s,t)||s.hold||s.policyFault||!s.config.enabled||s.policyHighWater!==s.config.epoch||s.policySeal!==policyDigest(s.config)||s.policySeal!==policyDigest(config))return unavailable();
      const j=s.jobs[id];if(!j||j.uid!==uid)return result(404,'job-not-found');
      if(sourceSignature(j)!==proof||j.model!==head(req,'x-km-model')||j.lang!==head(req,'x-km-language')||!restartable(j)||hasChild(s,id))return result(409,'restart-not-eligible');
-     return result(200,'restart-terminal-known',{state:j.state,next:j.next,count:planSamples(j.samples).chunks.length});
+     return result(200,'restart-terminal-known',{state:j.state,next:j.next,count:jobPlan(j).chunks.length});
     })
    }catch{return unavailable()}
   }
@@ -626,7 +636,7 @@ export function makeLongHandler({ownerUid,origin,keys,config,mode='owner-only',r
     return await atomic(s=>{
      const t=now();if(!valid(s,t)||s.hold||s.policyFault||!s.config.enabled||s.policyHighWater!==s.config.epoch||s.policySeal!==policyDigest(s.config)||s.policySeal!==policyDigest(config))return unavailable();
      const j=s.jobs[id];if(!j||j.uid!==uid||!j.parallel||sourceSignature(j)!==proof||j.model!==head(req,'x-km-model')||j.lang!==head(req,'x-km-language'))return result(404,'job-not-found');
-     const count=planSamples(j.samples).chunks.length,done=parallelComplete(j),missing=done.filter(i=>!known.includes(i));
+     const count=jobPlan(j).chunks.length,done=parallelComplete(j),missing=done.filter(i=>!known.includes(i));
      if([...known,...pending].some(i=>!int(i,0,count-1))||known.some(i=>!done.includes(i))||missing.some(i=>!pending.includes(i))||parallelPending(j).length||j.parallel.slots.some(x=>x.state!=='complete'))return result(409,'abandon-not-safe');
      const fence=sha(JSON.stringify([j.id,j.signature,j.epoch,j.configDigest,j.parallel.slots,s.policySeal,known,pending]));
      // Positively processed terminal with exact missing local ACKs: only a
@@ -663,7 +673,7 @@ export function makeLongHandler({ownerUid,origin,keys,config,mode='owner-only',r
      if(!valid(s,t)||s.hold||s.policyFault||!s.config.enabled||s.policyHighWater!==s.config.epoch||s.policySeal!==policyDigest(s.config)||s.policySeal!==policyDigest(config))return unavailable();
      const j=s.jobs[id];if(!j||j.uid!==uid||sourceSignature(j)!==proof||j.model!==head(req,'x-km-model')||j.lang!==head(req,'x-km-language'))return result(404,'job-not-found');
      if(j.parallel)return result(409,'parallel-recovery-required');
-     const local=Number(ix),count=planSamples(j.samples).chunks.length,old=!!recoveryPrevious&&configOK(recoveryPrevious)&&recoveryPrevious.enabled&&recoveryPrevious.epoch===config.epoch-2&&j.epoch===recoveryPrevious.epoch&&j.configDigest===policyDigest(recoveryPrevious);
+     const local=Number(ix),count=jobPlan(j).chunks.length,old=!!recoveryPrevious&&configOK(recoveryPrevious)&&recoveryPrevious.enabled&&recoveryPrevious.epoch===config.epoch-2&&j.epoch===recoveryPrevious.epoch&&j.configDigest===policyDigest(recoveryPrevious);
      const current=j.epoch===config.epoch&&j.configDigest===s.policySeal;
      if(local>=count||j.next<local||j.next>local+(pending==='-'?0:1)||j.inFlight!==null||j.cancel||j.attempts.length!==j.next)return result(409,'abandon-not-safe');
      if(mode==='signed-in-queue-all-parallel'&&action==='recover-inspect'&&j.state==='processed'&&j.next===count&&local+1===count&&pending===ix){
@@ -698,7 +708,7 @@ export function makeLongHandler({ownerUid,origin,keys,config,mode='owner-only',r
       s.policyHighWater!==s.config.epoch||s.policySeal!==policyDigest(s.config)||
       s.policySeal!==policyDigest(config))return unavailable();
      const j=s.jobs[id];if(!j||j.uid!==uid)return result(404,'job-not-found');
-     return result(200,'job-view',{state:j.state,next:j.next,count:planSamples(j.samples).chunks.length,
+     return result(200,'job-view',{...versionView(j),state:j.state,next:j.next,count:jobPlan(j).chunks.length,
       inFlight:j.parallel?parallelPending(j).length>0:j.inFlight!==null,cancelPending:j.cancel,...(j.parallel?{parallel:j.parallel.limit,completed:parallelComplete(j),pending:parallelPending(j),closing:j.parallel.closing}:{}),...(resumable(j)&&(j.epoch!==s.config.epoch||j.configDigest!==s.policySeal)?{recoveryRequired:true}:{}),...(j.state==='parked'?{parked:true}:{}),...(resumable(j)&&j.funded?{budgetWave:fundedView(s,j,now())}:{})});
     })
    }catch{return unavailable()}
@@ -720,10 +730,12 @@ export function makeLongHandler({ownerUid,origin,keys,config,mode='owner-only',r
   if(action==='cancel'){try{return await atomic(s=>cancel(s,id,uid,now(),['signed-in-queue-dialog','signed-in-queue-restart','signed-in-queue-parallel','signed-in-queue-all-parallel'].includes(mode)?config:null))}catch{return unavailable()}}
   if(req.signal?.aborted)return result(499,'cancelled-before-send');
   if(action==='start'){
-   let manifest,plan;try{const bytes=await req.readBody(4096);if(bytes.length>4096)throw Error();manifest=JSON.parse(bytes.toString('utf8'));plan=planSamples(manifest.samples)}catch{return result(400,'invalid-manifest')}
+   let manifest,plan;try{const bytes=await req.readBody(4096);if(bytes.length>4096)throw Error();manifest=JSON.parse(bytes.toString('utf8'));plan=planSamples(manifest.samples,manifest.planVersion)}catch{return result(400,'invalid-manifest')}
    const model=head(req,'x-km-model'),lang=head(req,'x-km-language');
    if(!Object.hasOwn(MODELS,model)||!['','ja','vi','en'].includes(lang)||!Array.isArray(manifest.hashes)||manifest.hashes.length!==plan.chunks.length||manifest.hashes.some(h=>typeof h!=='string'||!hex.test(h)))return result(400,'invalid-manifest');
-   const base=sha(JSON.stringify([uid,model,lang,manifest.samples,manifest.hashes]));
+   const largePlan=config.epoch===30&&ledgerVersion===11;
+   if(largePlan&&manifest.planVersion!==PCM130_PLAN||!largePlan&&manifest.planVersion!==undefined)return result(409,'client-update-required');
+   const base=sourceDigest(uid,model,lang,manifest.samples,manifest.hashes,manifest.planVersion);
    let previous=null;if(manifest.previousJob!==undefined){
     if(!['signed-in-queue-restart','signed-in-queue-parallel','signed-in-queue-all-parallel'].includes(mode)||typeof manifest.previousJob!=='string'||!idPattern.test(manifest.previousJob)||manifest.previousJob===raw)return result(400,'invalid-manifest');
     previous=sha(uid+'\0'+manifest.previousJob);
@@ -738,13 +750,14 @@ export function makeLongHandler({ownerUid,origin,keys,config,mode='owner-only',r
       // Exact E28 capability and new scheduler marker: old cached starts are
    // rejected before any reservation or PCM admission. Existing job inspect/
    // chunk/recovery continues through its unchanged durable identity.
-   const multi=config.epoch===28&&ledgerVersion===11;
+   const multi=[28,30].includes(config.epoch)&&ledgerVersion===11;
+   if(largePlan&&(!independentRun||previous))return result(409,'client-update-required');
    if(multi&&(manifest.scheduler!=='multi-slot-v1'||!int(parallel,1,Math.min(P_LIMIT,plan.chunks.length))))return result(409,'client-update-required');
    if(!multi&&manifest.scheduler!==undefined&&(manifest.scheduler!=='parked-slot-v1'||!parallel||plan.chunks.length<2))return result(400,'invalid-manifest');
-   try{return await atomic(s=>start(s,{id,signature,uid,model,lang,samples:manifest.samples,hashes:manifest.hashes,...(previous?{previous,sourceSignature:base}:independentRun?{independentRun:true,sourceSignature:base}:{}),...(parallel?{parallel,overlaps}:{}) ,...(manifest.scheduler?{scheduler:manifest.scheduler}:{})},config,keys.map(k=>k.id),now()))}catch{return unavailable()}
+   try{return await atomic(s=>start(s,{id,signature,uid,model,lang,samples:manifest.samples,hashes:manifest.hashes,...versionView(manifest),...(previous?{previous,sourceSignature:base}:independentRun?{independentRun:true,sourceSignature:base}:{}),...(parallel?{parallel,overlaps}:{}) ,...(manifest.scheduler?{scheduler:manifest.scheduler}:{})},config,keys.map(k=>k.id),now()))}catch{return unavailable()}
   }
   const ix=head(req,'x-km-index');if(!/^\d{1,2}$/.test(ix))return result(400,'invalid-index');const i=Number(ix);
-  let body;try{body=await req.readBody(1920044);if(!validateWav(body))throw Error()}catch{return result(400,'invalid-wav')}
+  let body;try{const larger=config.epoch===30&&ledgerVersion===11;body=await req.readBody(larger?PCM130_MAX_BYTES:MAX_BYTES);if(!validateWav(body,larger?PCM130_MAX_SECONDS:MAX_SECONDS))throw Error()}catch{return result(400,'invalid-wav')}
   if(req.signal?.aborted)return result(499,'cancelled-before-send');
   let grant;try{grant=await atomic(s=>admit(s,id,uid,i,body,config,keys.map(k=>k.id),now()))}catch{return unavailable()}
   if(!grant.internal)return grant;
@@ -1075,31 +1088,30 @@ export function parkedSchedulerActivationPreview(s,expected,previous,origin,auth
 const SAME_SCHEMA_POLICY=Object.freeze({orgRpm:10,orgRpd:100,orgHour:1800,orgDay:7200,userHour:1800,userDay:7200,orgMonthMicros:6900000});
 // Uniquely identify only a known funded parked job. No caller-supplied
 // job key and no raw job identity in the preview; all other jobs terminal.
-function uniqueParked(s){
- if(!object(s?.jobs))return null;
- const entries=Object.entries(s.jobs).filter(([,j])=>j?.state==='parked');
- return entries.length===1?entries[0]:null;
+function parkedEntries(s){
+ if(!object(s?.jobs))return [];
+ return Object.entries(s.jobs).filter(([,j])=>j?.state==='parked').sort(([a],[b])=>a<b?-1:a>b?1:0);
 }
+function uniqueParked(s){const entries=parkedEntries(s);return entries.length===1?entries[0]:null;}
 function rebindMetadata(config){
  return {config:structuredClone(config),policyHighWater:config.epoch,policySeal:policyDigest(config),policyFault:false};
 }
 function parkedRebindIdle(s,previous,origin,authorization,requiredDigest,t,disabled=null){
- if(!configOK(previous)||!previous.enabled||![20,22,24,26].includes(previous.epoch)||!configOK(origin)||!origin.enabled||origin.epoch!==16||!hex.test(requiredDigest||'')||!validBenchmarkAuthorization(authorization)||s?.version!==11||!configOK(s.config)||!object(s.jobs)||
+ if(!configOK(previous)||!previous.enabled||![20,22,24,26,28].includes(previous.epoch)||!configOK(origin)||!origin.enabled||origin.epoch!==16||!hex.test(requiredDigest||'')||!validBenchmarkAuthorization(authorization)||s?.version!==11||!configOK(s.config)||!object(s.jobs)||
   !sameFields(s,Object.keys(initialLong(s.config,11)))||!sameFields(s.config,['epoch','binding','enabled','policy'])||!sameFields(s.config.policy,policyFields)||!sameFields(previous.policy,policyFields)||!sameFields(origin.policy,policyFields)||s.active!==null||s.hold!==false||s.policyFault!==false||s.blockUntil>t||s.policyHighWater!==s.config.epoch||s.policySeal!==policyDigest(s.config)||
   !policyFields.every(k=>s.config.policy[k]===previous.policy[k]&&origin.policy[k]===previous.policy[k]&&previous.policy[k]===SAME_SCHEMA_POLICY[k])||previous.binding===origin.binding)return null;
  const current=disabled||previous;
  if(!configOK(current)||s.config.epoch!==current.epoch||s.config.enabled!==current.enabled||s.config.binding!==current.binding||s.policySeal!==policyDigest(current))return null;
- const parked=uniqueParked(s);
- if(!Object.values(s.jobs).some(j=>j?.state==='processed')||!Object.values(s.jobs).every(j=>j&&j.epoch<=previous.epoch&&(['processed','cancelled','429'].includes(j.state)||[22,24,26].includes(previous.epoch)&&parked&&j===parked[1])))return null;
- if(parked){
-  const [id,j]=parked;
-  if(![22,24,26].includes(previous.epoch)||!hex.test(id)||j.id!==id||j.epoch!==previous.epoch||j.configDigest!==policyDigest(previous)||!j.funded||j.inFlight!==null||j.cancel!==false||!object(j.parallel)||j.parallel.closing!==null||!Array.isArray(j.parallel.slots)||j.parallel.slots.some(x=>x?.state!=='complete')||parallelPending(j).length!==0||s.active!==null)return null;
-  // Disabled E23 is quarantine only. This projection is PURE and ONLY
-  // reachable from the read-only E24 rebind preview. Never relax valid(),
-  // authoritative(), makeLongHandler or the existing runtime epoch fence.
-  if(disabled&&(disabled.epoch!==previous.epoch+1||disabled.enabled!==false||disabled.binding===previous.binding))return null;
+ const parked=parkedEntries(s);
+ if(parked.length>(previous.epoch===28?120:1)||!Object.values(s.jobs).some(j=>j?.state==='processed')||!Object.values(s.jobs).every(j=>j&&j.epoch<=previous.epoch&&(['processed','cancelled','429'].includes(j.state)||[22,24,26,28].includes(previous.epoch)&&j.state==='parked')))return null;
+ for(const [id,j] of parked){
+  if(![22,24,26,28].includes(previous.epoch)||!hex.test(id)||j.id!==id||j.epoch!==previous.epoch||j.configDigest!==policyDigest(previous)||previous.epoch===28&&Object.hasOwn(j,'planVersion')||!j.funded||j.inFlight!==null||j.cancel!==false||!object(j.parallel)||j.parallel.closing!==null||!Array.isArray(j.parallel.slots)||j.parallel.slots.some(x=>x?.state!=='complete')||parallelPending(j).length!==0||s.active!==null)return null;
  }
- const incumbentProjection=parked&&disabled?{...s,...rebindMetadata(previous)}:s;
+ // Disabled E29 is quarantine only: validate the entire original E28
+ // structure, all parked jobs, and every history field by a pure projection.
+ // No change to the live valid()/authoritative() or scheduler.
+ if(disabled&&(disabled.epoch!==previous.epoch+1||disabled.enabled!==false||disabled.binding===previous.binding))return null;
+ const incumbentProjection=disabled&&(parked.length||previous.epoch===28)?{...s,...rebindMetadata(previous)}:s;
  if(!valid(incumbentProjection,t)||!knownRetiredBenchmark(s.benchmark,origin,authorization)||s.benchmark.state!=='processed'||s.benchmark.slots.length!==30||benchCompleted(s.benchmark).length!==30||ledgerStateDigest(s.benchmark)!==requiredDigest)return null;
  return {previousConfig:structuredClone(s.config),previousPolicyHighWater:s.policyHighWater,previousPolicySeal:s.policySeal,previousStateDigest:ledgerStateDigest(s),previousHistoryDigest:ledgerHistoryDigest(s),benchmarkReceiptDigest:requiredDigest,benchmarkTerminal:{state:'processed',attempted:30,completed:30}};
 }
@@ -1107,6 +1119,27 @@ function parkedRebindIdle(s,previous,origin,authorization,requiredDigest,t,disab
 // derives the exact unique parked key privately from a fresh fixed GET,
 // checks the full pure proof and writes ONLY its two nested fence fields
 // in the same activation CAS as top-level metadata. Never replace jobs.
+// E28 -> E30 only: all settled funded legacy-v1 parked jobs. One bounded
+// opaque ordered digest, no raw job identifiers or member data in previews.
+// Only the operator's exact nested epoch/seal field masks may be committed.
+function aggregateParkedPreservationProof(s,previous,expected,disabled,second,safe,t){
+ const found=parkedEntries(s);if(!found.length)return undefined;
+ if(previous.epoch!==28||expected.epoch!==30||found.length>120)return null;
+ const source=second?{...s,...rebindMetadata(previous)}:s;
+ const quarantine=second?s:{...s,...rebindMetadata(disabled)};
+ const am=rebindMetadata(expected),targetJobs={},rows=[];
+ const immutable=j=>ledgerStateDigest(Object.fromEntries(Object.entries(j).filter(([k])=>!['epoch','configDigest'].includes(k))));
+ for(const [id,j] of found){
+  if(!hex.test(id)||j.id!==id||j.epoch!==28||j.configDigest!==policyDigest(previous)||Object.hasOwn(j,'planVersion'))return null;
+  const target={...j,epoch:30,configDigest:am.policySeal},sourceJobDigest=ledgerStateDigest(j),targetJobDigest=ledgerStateDigest(target),immutableJobDigest=immutable(j);
+  if(sourceJobDigest===targetJobDigest||immutableJobDigest!==immutable(target))return null;
+  targetJobs[id]=target;rows.push({jobCommitment:sha('kotoba-parked-job-id:'+id),sourceJobDigest,targetJobDigest,immutableJobDigest});
+ }
+ const active={...quarantine,...am,jobs:{...s.jobs,...targetJobs}},restored={...active,jobs:{...active.jobs,...Object.fromEntries(found)}};
+ const sourceHistoryDigest=ledgerHistoryDigest(source),preservedHistoryDigest=ledgerHistoryDigest(restored),targetHistoryDigest=ledgerHistoryDigest(active);
+ if(structuralCapacity(active)?.ok!==true||!valid(active,t)||sourceHistoryDigest!==safe.previousHistoryDigest||ledgerHistoryDigest(quarantine)!==sourceHistoryDigest||preservedHistoryDigest!==sourceHistoryDigest||targetHistoryDigest===sourceHistoryDigest||ledgerStateDigest(restored.jobs)!==ledgerStateDigest(source.jobs))return null;
+ return {count:found.length,sourceEpoch:28,targetEpoch:30,sourceConfigDigest:policyDigest(previous),targetConfigDigest:am.policySeal,parkedJobsDigest:ledgerStateDigest(rows),sourceHistoryDigest,preservedHistoryDigest,targetHistoryDigest,sourceStateDigest:ledgerStateDigest(source),disabledStateDigest:ledgerStateDigest(quarantine),activeStateDigest:ledgerStateDigest(active)};
+}
 function parkedPreservationProof(s,previous,expected,disabled,second,safe,t){
  const parked=uniqueParked(s);if(!parked)return undefined;
  const [id,job]=parked;
@@ -1125,14 +1158,14 @@ function parkedPreservationProof(s,previous,expected,disabled,second,safe,t){
   sourceStateDigest:ledgerStateDigest(sourceState),disabledStateDigest:ledgerStateDigest(disabledState),activeStateDigest:ledgerStateDigest(activeState)};
 }
 function parkedRebindPreview(s,expected,previous,origin,authorization,requiredDigest,t,second){
- if(!configOK(expected)||!expected.enabled||![22,24,26,28].includes(expected.epoch)||!configOK(previous)||previous.epoch!==expected.epoch-2||!configOK(origin)||!sameFields(expected.policy,policyFields)||!policyFields.every(k=>expected.policy[k]===previous.policy[k])||expected.binding===previous.binding||expected.binding===origin.binding)return null;
+ if(!configOK(expected)||!expected.enabled||![22,24,26,28,30].includes(expected.epoch)||!configOK(previous)||previous.epoch!==expected.epoch-2||!configOK(origin)||!sameFields(expected.policy,policyFields)||!policyFields.every(k=>expected.policy[k]===previous.policy[k])||expected.binding===previous.binding||expected.binding===origin.binding)return null;
  const disabled={...structuredClone(expected),epoch:expected.epoch-1,enabled:false};
  const safe=parkedRebindIdle(s,previous,origin,authorization,requiredDigest,t,second?disabled:null);if(!safe)return null;
- const parkedPreservation=parkedPreservationProof(s,previous,expected,disabled,second,safe,t);if(parkedPreservation===null)return null;
+ const parkedPreservation=expected.epoch===30?aggregateParkedPreservationProof(s,previous,expected,disabled,second,safe,t):parkedPreservationProof(s,previous,expected,disabled,second,safe,t);if(parkedPreservation===null)return null;
  const activationFieldsOnly=rebindMetadata(expected),extra=parkedPreservation?{parkedPreservation}:{};
  // A parked target is already validated by valid(activeState,t) in the pure proof above.
  // A terminal-only E28 target needs the same exact prospective structural/runtime bound.
- if(expected.epoch===28&&!parkedPreservation){const targetState={...s,...activationFieldsOnly};if(structuralCapacity(targetState)?.ok!==true||!valid(targetState,t))return null;}
+ if([28,30].includes(expected.epoch)&&!parkedPreservation){const targetState={...s,...activationFieldsOnly};if(structuralCapacity(targetState)?.ok!==true||!valid(targetState,t))return null;}
  return second?{...safe,activationFieldsOnly,...extra}:{...safe,migrationFieldsOnly:rebindMetadata(disabled),activationFieldsOnly,...extra};
 }
 
@@ -1141,10 +1174,10 @@ export function parkedRebindMigrationPreview(s,expected,previous,origin,authoriz
 export function parkedRebindActivationPreview(s,expected,previous,origin,authorization,requiredDigest,t){return parkedRebindPreview(s,expected,previous,origin,authorization,requiredDigest,t,true)}
 // Exact GET-only operator predicate. No raw jobs/keys/UIDs/requests emitted.
 export function parkedRebindPreflight(s,t,sourceEpoch=20){
- const pin=sourceEpoch===20?REBIND_V260:sourceEpoch===22?REBIND_V261:sourceEpoch===24?REBIND_V263:sourceEpoch===26?REBIND_V264:null;if(!pin)return null;
+ const pin=sourceEpoch===20?REBIND_V260:sourceEpoch===22?REBIND_V261:sourceEpoch===24?REBIND_V263:sourceEpoch===26?REBIND_V264:sourceEpoch===28?REBIND_V265:null;if(!pin)return null;
  const previous={epoch:sourceEpoch,enabled:true,binding:pin.previousBinding,policy:SAME_SCHEMA_POLICY},origin={epoch:16,enabled:true,binding:pin.benchmarkBinding,policy:SAME_SCHEMA_POLICY};
  if(policyDigest(previous)!==pin.previousSeal)return null;
  const safe=parkedRebindIdle(s,previous,origin,s?.benchmark?.authorization,pin.benchmarkDigest,t);if(!safe)return null;
- const parked=uniqueParked(s),openJobs=parked?1:0;
- return {status:'V11_E'+sourceEpoch+'_REBIND_PREFLIGHT_READY',version:11,epoch:sourceEpoch,enabled:true,active:false,openJobs,pendingSlots:0,hold:false,policyFault:false,orgBlocked:false,clock:s.clock,keyCooldownsActive:Object.values(s.keys).filter(x=>x>t).length,knownTerminalHistory:!parked,...(parked?{parkedJobs:1,knownParkedPreservation:true}:{}),...safe};
+ const openJobs=parkedEntries(s).length,parked=openJobs>0;
+ return {status:'V11_E'+sourceEpoch+'_REBIND_PREFLIGHT_READY',version:11,epoch:sourceEpoch,enabled:true,active:false,openJobs,pendingSlots:0,hold:false,policyFault:false,orgBlocked:false,clock:s.clock,keyCooldownsActive:Object.values(s.keys).filter(x=>x>t).length,knownTerminalHistory:!parked,...(parked?{parkedJobs:openJobs,knownParkedPreservation:true}:{}),...safe};
 }

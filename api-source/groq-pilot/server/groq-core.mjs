@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 export const MAX_SECONDS=60;
 export const MAX_BYTES=44+MAX_SECONDS*32000;
+export const PCM130_MAX_SECONDS=132,PCM130_MAX_BYTES=44+PCM130_MAX_SECONDS*32000;
 export const MODELS=Object.freeze({'whisper-large-v3':111000,'whisper-large-v3-turbo':40000}); // USD micros per hour
 const HOUR=3600_000, DAY=24*HOUR, MONTH=31*DAY;
 const hash=x=>createHash('sha256').update(x).digest('hex');
@@ -9,9 +10,10 @@ const isSafe=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
 const reply=(status,code,more={})=>({status,body:{code,...more}});
 const unavailable=()=>reply(503,'pilot-unavailable');
 const langs=['ja','vi','en',''];
-export function validateWav(body){
+export function validateWav(body,maxSeconds=MAX_SECONDS){
+ if(maxSeconds!==MAX_SECONDS&&maxSeconds!==PCM130_MAX_SECONDS)return null;
  // Only exact canonical 44-byte, mono, 16 kHz, PCM16 RIFF/WAVE. No extra payload or claimed duration.
- if(!Buffer.isBuffer(body)||body.length<3244||body.length>MAX_BYTES)return null;
+ if(!Buffer.isBuffer(body)||body.length<3244||body.length>44+maxSeconds*32000)return null;
  const str=(a,b)=>body.toString('ascii',a,b);
  if(str(0,4)!=='RIFF'||body.readUInt32LE(4)!==body.length-8||str(8,12)!=='WAVE'||str(12,16)!=='fmt '||body.readUInt32LE(16)!==16||body.readUInt16LE(20)!==1||body.readUInt16LE(22)!==1||body.readUInt32LE(24)!==16000||body.readUInt32LE(28)!==32000||body.readUInt16LE(32)!==2||body.readUInt16LE(34)!==16||str(36,40)!=='data'||body.readUInt32LE(40)!==body.length-44||(body.length-44)%2)return null;
  return (body.length-44)/32000;

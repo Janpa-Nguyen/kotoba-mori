@@ -1,11 +1,12 @@
-import {token,digest,wavChunk,groqModel,cloudStatus,INDEPENDENT_STATUS_GUARD,MULTI_JOB_STATUS_GUARD} from './groq-client.js';
+import {token,digest,wavChunk,groqModel,cloudStatus,INDEPENDENT_STATUS_GUARD,MULTI_JOB_STATUS_GUARD,PCM130_STATUS_GUARD} from './groq-client.js';
 import {fingerprint} from './history-store.js';
-import {HZ} from './groq-plan.js';
+import {HZ,PCM130_PLAN} from './groq-plan.js';
 import {planDurableQueue,QUEUE_MAX,queueReview} from './groq-queue-plan.js';
-import {runQueue,recoverStoppedQueue,validateQueue,attemptReceipt,INDEPENDENT_RUN_ENGINE_GUARD,MULTI_JOB_ENGINE_GUARD} from './groq-queue-engine.js';
+import {runQueue,recoverStoppedQueue,validateQueue,attemptReceipt,INDEPENDENT_RUN_ENGINE_GUARD,MULTI_JOB_ENGINE_GUARD,PCM130_ENGINE_GUARD} from './groq-queue-engine.js';
 import {loadQueue,saveQueue,createQueue,lockQueue} from './groq-queue-store.js';
 export const TURBO_ALTERNATE_GUARD='alternate-journal-v1';
 export const NEW_RUN_GUARD=INDEPENDENT_STATUS_GUARD==='independent-run-v1'&&INDEPENDENT_RUN_ENGINE_GUARD==='independent-run-v1'&&MULTI_JOB_STATUS_GUARD==='multi-slot-v1'&&MULTI_JOB_ENGINE_GUARD==='multi-slot-v1'?'independent-run-v1':null;
+export const PCM130_QUEUE_GUARD=PCM130_STATUS_GUARD===PCM130_PLAN&&PCM130_ENGINE_GUARD===PCM130_PLAN?PCM130_PLAN:null;
 const LIMIT=256_000_000,enc=new TextEncoder(),language={auto:'',japanese:'ja',vietnamese:'vi',english:'en'},model={'groq-large':'whisper-large-v3','groq-turbo':'whisper-large-v3-turbo'};
 const check=s=>{if(s.aborted)throw Error('queue-paused')};
 function sleep(secs,signal){return new Promise((resolve,reject)=>{if(signal.aborted)return reject(Error('queue-paused'));const abort=()=>{clearTimeout(t);reject(Error('queue-paused'))},t=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve()},secs*1000);signal.addEventListener('abort',abort,{once:true})})}
@@ -29,7 +30,7 @@ async function decode(file,signal,progress){
 const validId=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const validNonce=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
 const legacyId=scope=>digest(enc.encode(JSON.stringify([scope.owner,scope.fileKey,scope.model,scope.lang])));
-const runId=(scope,nonce)=>digest(enc.encode(JSON.stringify(['kotoba-independent-run-v1',scope.owner,scope.fileKey,scope.model,scope.lang,nonce])));
+const runId=(scope,nonce,planVersion)=>digest(enc.encode(JSON.stringify(['kotoba-independent-run-v1',scope.owner,scope.fileKey,scope.model,scope.lang,nonce,...(planVersion!==undefined?[planVersion]:[])])));
 async function identify(file,chosenModel,lang,signal){
  const first=await token(signal),fileKey=await fingerprint(file,signal),owner=await digest(enc.encode('kotoba-groq-owner:'+first.uid));
  check(signal);if(!first.isCurrent?.())throw Error('groq-auth');return {first,owner,fileKey,model:chosenModel,lang};
@@ -37,7 +38,7 @@ async function identify(file,chosenModel,lang,signal){
 async function validateRunIdentity(q,scope,id){
  if(!q||!validId(id)||q.id!==id||q.owner!==scope.owner||q.fileKey!==scope.fileKey||q.model!==scope.model||q.lang!==scope.lang)return false;
  if(q.runNonce===undefined)return id===await legacyId(scope);
- return validNonce(q.runNonce)&&id===await runId(scope,q.runNonce);
+ return validNonce(q.runNonce)&&id===await runId(scope,q.runNonce,q.planVersion);
 }
 function resumableLocal(q){const p=q.parts.find(x=>x.phase!=='done');return !!p&&['new','starting','active'].includes(p.phase)&&p.pending===null&&!p.lane?.pending.length;}
 function transport(first,chosenModel,lang,signal,onAttempt=()=>{},stillCurrent=()=>true,onPhase=()=>{}){
@@ -57,7 +58,7 @@ export async function abandonQueueGroq({file,chosenModel,lang,resumeId,signal,re
  const {first,...identity}=await identify(file,chosenModel,lang,signal);check(signal);
  return lockQueue(resumeId,async()=>{
   const saved=await loadQueue(resumeId);if(!await validateRunIdentity(saved,identity,resumeId)||!first.isCurrent?.()||!stillCurrent())throw Error('queue-not-found');
-  const scope={...identity,id:resumeId,samples:saved.samples,runNonce:saved.runNonce};validateQueue(saved,scope);
+  const scope={...identity,id:resumeId,samples:saved.samples,runNonce:saved.runNonce,planVersion:saved.planVersion};validateQueue(saved,scope);
   let pcm=null;
   return recoverStoppedQueue({scope,load:()=>loadQueue(resumeId),save:saveQueue,call:transport(first,chosenModel,lang,signal,()=>{},stillCurrent),
    proofFor:async part=>{
@@ -65,33 +66,34 @@ export async function abandonQueueGroq({file,chosenModel,lang,resumeId,signal,re
     const hashes=[];for(const ch of part.plan.chunks){check(signal);hashes.push(await digest(wavChunk(pcm.subarray(part.from,part.to),ch)))}
     // Same signature as server admission, independently proves exact decoded
     // audio part and model/lang, without sending any audio or hash list.
-    return digest(enc.encode(JSON.stringify([first.uid,model[chosenModel],language[lang],part.plan.samples,hashes])));
+    return digest(enc.encode(JSON.stringify([...(part.plan.planVersion===PCM130_PLAN?[PCM130_PLAN]:[]),first.uid,model[chosenModel],language[lang],part.plan.samples,hashes])));
    },
    confirmAbandon:async details=>await requestConsent({kind:'abandon',fileName:file.name,model:chosenModel,...details})===true&&stillCurrent()});
  })
 }
 export async function runQueueGroq({file,duration,chosenModel,lang,resumeId=null,signal,progress=()=>{},onPartial=()=>{},onAttempt=()=>{},onRunIdentity=()=>{},requestConsent=async()=>false,stillCurrent=()=>true,expectedCloudMode=null,onPhase=()=>{}}){
- if(NEW_RUN_GUARD!=='independent-run-v1'||expectedCloudMode!=='signed-in-queue-all-parallel-available')throw Error('queue-preference-update');
+ if(NEW_RUN_GUARD!=='independent-run-v1'||PCM130_QUEUE_GUARD!==PCM130_PLAN||expectedCloudMode!=='signed-in-queue-all-parallel-available')throw Error('queue-preference-update');
  if(resumeId!==null&&!validId(resumeId))throw Error('queue-not-found');
  if(!groqModel(chosenModel)||!Object.hasOwn(language,lang)||!file||!Number.isSafeInteger(file.size)||file.size<1||file.size>LIMIT||Number.isFinite(duration)&&duration>3600.1)throw Error('queue-duration');
  let pcm;try{pcm=await decode(file,signal,progress)}catch(e){check(signal);throw Error(e.message==='queue-duration'?'queue-duration':'queue-decode')}check(signal);
  if(pcm.length<HZ*.1)throw Error('queue-duration');
- onPhase('Đang xác thực tài khoản và đối chiếu tệp.');const plan=planDurableQueue(pcm.length),{first,...identity}=await identify(file,chosenModel,lang,signal);
- const resuming=resumeId!==null,nonce=resuming?null:crypto.randomUUID(),id=resuming?resumeId:await runId(identity,nonce);
+ onPhase('Đang xác thực tài khoản và đối chiếu tệp.');const {first,...identity}=await identify(file,chosenModel,lang,signal);
+ const resuming=resumeId!==null,nonce=resuming?null:crypto.randomUUID(),id=resuming?resumeId:await runId(identity,nonce,PCM130_PLAN);
  check(signal);
  return lockQueue(id,async()=>{
   // New clicks do not consult any previous same-file journal. Only an
   // explicitly selected, verified ID may restore old state.
-  const existing=await loadQueue(id);let scope={...identity,id,samples:pcm.length,runNonce:nonce};
+  const existing=await loadQueue(id);let scope={...identity,id,samples:pcm.length,runNonce:nonce,planVersion:PCM130_PLAN};
   if(resuming){
    if(!await validateRunIdentity(existing,identity,id))throw Error('queue-not-found');
-   scope={...scope,runNonce:existing.runNonce};validateQueue(existing,scope);
+   scope={...scope,runNonce:existing.runNonce,planVersion:existing.planVersion};validateQueue(existing,scope);
    if(!resumableLocal(existing))throw Error(existing.parts.every(p=>p.phase==='done')?'queue-already-done':'queue-reconcile-required');
   }else if(existing)throw Error('queue-storage');
+  const plan=planDurableQueue(pcm.length,scope.planVersion);
   check(signal);if(!first.isCurrent?.()||!stillCurrent())throw Error('queue-paused');
   if(await requestConsent({kind:'transcribe',fileName:file.name,model:chosenModel,duration:plan.duration,parts:plan.parts.length,requests:plan.requests,billed:plan.billed,resume:resuming,restart:false,newRun:!resuming,queue:true})!==true)throw Error('queue-paused');
   check(signal);if(!stillCurrent())throw Error('queue-paused');await token(signal,first.uid);check(signal);
-  if(await cloudStatus(signal,first.uid,true,true)!==expectedCloudMode)throw Error('queue-preference-update');
+  if(await cloudStatus(signal,first.uid,true,true,true)!==expectedCloudMode)throw Error('queue-preference-update');
   check(signal);if(!first.isCurrent?.()||!stillCurrent())throw Error('queue-paused');
   const call=transport(first,chosenModel,lang,signal,onAttempt,stillCurrent,onPhase);
   const hashesFor=async(part)=>{const h=[];for(const ch of part.plan.chunks){check(signal);if(!stillCurrent())throw Error('queue-paused');h.push(await digest(wavChunk(pcm.subarray(part.from,part.to),ch)))}return h};

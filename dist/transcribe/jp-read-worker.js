@@ -43,6 +43,16 @@ function reading(t,input){
    let n=s;while(i+1<tokens.length&&/^\d+$/.test(tokens[i+1].surface_form))n+=tokens[++i].surface_form;
    text+=readInteger(n);numeric=true;continue;
   }
+  // IPADIC can prefer the adverbial reading of the homograph 何分.
+  // Resolve to the minute counter only with explicit adjacent time context.
+  // Keep the dictionary reading for isolated 何分, 何分にも, punctuation,
+  // and all other ambiguous contexts.
+  if(s==='何分'&&token.reading==='ナニブン'){
+   const next=tokens[i+1];
+   if(next&&(['間','前','後'].includes(next.surface_form)||['かかる','掛かる','待つ','経つ','過ぎる'].includes(next.basic_form))){
+    text+='なんぷん';continue;
+   }
+  }
   if(token.reading&&token.reading!=='*'){
    const r=kana(token.reading);
    if(/\p{Script=Han}/u.test(r)){unknown.push(s);text+='〔'+s+'〕'}else text+=r;

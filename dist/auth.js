@@ -37,6 +37,13 @@
   };
   const clearPasswords = () => { password.value = ''; confirmation.value = ''; };
   const online = () => navigator.onLine !== false;
+  // Invalidate only the OCR declaration across explicit Firebase account transitions.
+  // This random revision carries no identity; it also fences same-second re-login.
+  function invalidateOcrDeclaration(){
+    try{localStorage.removeItem('kotoba:ocr-declaration:v3')}catch{}
+    try{localStorage.setItem('kotoba:ocr-declaration-session:v1',crypto.randomUUID())}
+    catch{try{localStorage.removeItem('kotoba:ocr-declaration-session:v1')}catch{}}
+  }
   // This version intentionally leaves the hosted method OFF until an owned tenant is verified.
   // Build-time only; never obtain the issuer, client or return URL from query strings or local storage.
   const namedConfig = null; /* KOTOBA_OWNED_AUTH0_SPA */
@@ -290,10 +297,10 @@
     clearPasswords();
     void perform(action,async ({auth,sdk}) => {
       if (action === 'login') {
-        await sdk.signInWithEmailAndPassword(auth,value,secret);
+        invalidateOcrDeclaration();try{await sdk.signInWithEmailAndPassword(auth,value,secret)}finally{invalidateOcrDeclaration()}
         say('Đã đăng nhập.','success');
       } else if (action === 'signup') {
-        await sdk.createUserWithEmailAndPassword(auth,value,secret);
+        invalidateOcrDeclaration();try{await sdk.createUserWithEmailAndPassword(auth,value,secret)}finally{invalidateOcrDeclaration()}
         say('Đã tạo tài khoản và đăng nhập. Bạn có thể học ngay.','success');
       } else if (action === 'reset') {
         try { await sdk.sendPasswordResetEmail(auth,value); }
@@ -316,7 +323,7 @@
     }
     if (!currentUser) return;
     void perform('logout', async ({auth,sdk}) => {
-      await sdk.signOut(auth);
+      invalidateOcrDeclaration();try{await sdk.signOut(auth)}finally{invalidateOcrDeclaration()}
       clearPasswords(); email.value = ''; mode = 'login';
       say('Đã đăng xuất. Tiến độ trên thiết bị vẫn được giữ.','success');
     }, false);

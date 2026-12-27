@@ -1,5 +1,5 @@
 import { keyId } from './groq-core.mjs';
-import {makeLongHandler,makeFixedBenchmarkHandler,configBinding,LOCAL_LEDGER_ID,REBIND_V260,REBIND_V261,REBIND_V263,REBIND_V264,policyDigest} from './groq-long.mjs';
+import {makeLongHandler,makeFixedBenchmarkHandler,configBinding,LOCAL_LEDGER_ID,REBIND_V260,REBIND_V261,REBIND_V263,REBIND_V264,REBIND_V265,policyDigest} from './groq-long.mjs';
 import {FIXTURE_MANIFEST,validBenchmarkAuthorization} from './groq-benchmark-fixed.mjs';
 import {wifConfig} from './groq-wif.mjs';
 import {markBootstrap} from './groq-bootstrap-diagnostic.mjs';
@@ -23,7 +23,7 @@ export function settings(env){
  const keys=secretList.map(secret=>({id:keyId(secret)}));
  const number=k=>/^\d{1,10}$/.test(env[k]||'')?Number(env[k]):NaN;
  const policy={orgRpm:number('KM_ORG_RPM'),orgRpd:number('KM_ORG_RPD'),orgHour:number('KM_ORG_HOUR_SEC'),orgDay:number('KM_ORG_DAY_SEC'),userHour:number('KM_USER_HOUR_SEC'),userDay:number('KM_USER_DAY_SEC'),orgMonthMicros:number('KM_31D_USD_MICROS')};
- const epoch=number('KM_POLICY_EPOCH'),rebindPin=waves&&env.KM_GROQ_SAME_SCHEMA_REBIND==='YES'?(epoch===22?REBIND_V260:epoch===24?REBIND_V261:epoch===26?REBIND_V263:epoch===28?REBIND_V264:null):null,sameSchemaRebind=!!rebindPin;
+ const epoch=number('KM_POLICY_EPOCH'),rebindPin=waves&&env.KM_GROQ_SAME_SCHEMA_REBIND==='YES'?(epoch===22?REBIND_V260:epoch===24?REBIND_V261:epoch===26?REBIND_V263:epoch===28?REBIND_V264:epoch===30?REBIND_V265:null):null,sameSchemaRebind=!!rebindPin;
  if(env.KM_GROQ_SAME_SCHEMA_REBIND==='YES'&&!sameSchemaRebind)throw Error('rebind-scope');
  const benchmark=mode==='signed-in-queue-all-parallel-bench',retired=mode==='signed-in-queue-all-parallel-retired';
  let authorization=null,retiredAuthorization=null;

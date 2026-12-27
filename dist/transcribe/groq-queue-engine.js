@@ -5,6 +5,7 @@ const states=['new','starting','active','abandoning','done','stopped'],uuid=/^[a
 const int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
 export const INDEPENDENT_RUN_ENGINE_GUARD='independent-run-v1';
 export const MULTI_JOB_ENGINE_GUARD='multi-slot-v1';
+export const PCM130_ENGINE_GUARD='pcm130-v2';
 const runNonceOK=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
 export const SAFE_WAIT=['budget-wait','key-wait','quota-wait','job-active'];
 const waitReasonOK=x=>SAFE_WAIT.includes(x)||x==='stored-wait';
@@ -15,13 +16,13 @@ const listOK=(xs,total)=>Array.isArray(xs)&&xs.every((x,i)=>int(x,0,total-1)&&(!
 function validOutput(o,i,ch){return o?.code==='chunk-complete'&&o.index===i&&typeof o.terminal==='boolean'&&typeof o.timed==='boolean'&&(o.wordTiming===null||o.wordTiming==='groq-verbose-json-v1')&&
   Array.isArray(o.segments)&&o.segments.length<=10000&&o.segments.every(validRow)&&JSON.stringify(o).length<=1_000_000;
 }
-export function newQueue({id,owner,fileKey,samples,model,lang,runNonce,jobId,now=Date.now,previousJobs=[]}){
- const plan=planDurableQueue(samples);return {version:1,id,owner,fileKey,samples,model,lang,...(runNonce!==undefined?{runNonce}:{}),createdAt:now(),parts:plan.parts.map((_,i)=>({id:jobId(),phase:'new',outputs:[],pending:null,waitUntil:0,reason:null,...(previousJobs[i]?{previousJob:previousJobs[i]}:{})}))};
+export function newQueue({id,owner,fileKey,samples,model,lang,runNonce,planVersion,jobId,now=Date.now,previousJobs=[]}){
+ const plan=planDurableQueue(samples,planVersion);return {version:1,...(planVersion!==undefined?{planVersion}:{}),id,owner,fileKey,samples,model,lang,...(runNonce!==undefined?{runNonce}:{}),createdAt:now(),parts:plan.parts.map((_,i)=>({id:jobId(),phase:'new',outputs:[],pending:null,waitUntil:0,reason:null,...(previousJobs[i]?{previousJob:previousJobs[i]}:{})}))};
 }
-export function validateQueue(q,{id,owner,fileKey,samples,model,lang,runNonce}){
- if(!q||q.version!==1||q.id!==id||q.owner!==owner||q.fileKey!==fileKey||q.samples!==samples||q.model!==model||q.lang!==lang||q.runNonce!==runNonce||runNonce!==undefined&&!runNonceOK(runNonce)||
+export function validateQueue(q,{id,owner,fileKey,samples,model,lang,runNonce,planVersion}){
+ if(!q||q.version!==1||q.id!==id||q.owner!==owner||q.fileKey!==fileKey||q.samples!==samples||q.model!==model||q.lang!==lang||q.runNonce!==runNonce||q.planVersion!==planVersion||planVersion!==undefined&&(planVersion!==PCM130_ENGINE_GUARD||runNonce===undefined)||runNonce!==undefined&&!runNonceOK(runNonce)||
  !digest.test(id)||!digest.test(owner)||!/^km1:[a-f0-9]{64}$/.test(fileKey)||!int(q.createdAt,1,Number.MAX_SAFE_INTEGER))throw Error('queue-journal-invalid');
- const plan=planDurableQueue(samples);
+ const plan=planDurableQueue(samples,planVersion);
  if(!Array.isArray(q.parts)||q.parts.length!==plan.parts.length||new Set(q.parts.map(p=>p.id)).size!==q.parts.length)throw Error('queue-journal-invalid');
  for(let i=0;i<q.parts.length;i++){
   const p=q.parts[i],part=plan.parts[i],total=part.plan.chunks.length;
@@ -68,7 +69,7 @@ function waveBudget(v,total,next,limit,known){
  const q=v?.budgetWave;
  if(!q||typeof q!=='object'||Object.keys(q).length!==4||q.fundedCount!==known.length||!listOK(q.eligible,total)||q.eligible.length>limit||
   q.eligible.some(i=>i<next||i>=Math.min(total,next+limit)||known.includes(i))||
-  (q.eligible.length?(q.retryAfter!==null||q.waitKind!==null):q.waitKind==='review'?q.retryAfter!==null:!['budget','turn','key'].includes(q.waitKind)||!waitSecs(q.retryAfter)))return null;
+  (q.eligible.length?(q.retryAfter!==null||q.waitKind!==null):q.waitKind==='review'?q.retryAfter!==null:!['budget','turn','key','rpm'].includes(q.waitKind)||!waitSecs(q.retryAfter)))return null;
  return q;
 }
 const resumableView=v=>v?.state==='active'||v?.state==='parked'&&v.parked===true&&v.budgetWave!==undefined;
@@ -78,7 +79,7 @@ function markFunded(p,v,total){
   p.progressiveBudget=true;
  }else if(p.progressiveBudget===true)throw Error('queue-reconcile-required');
 }
-const waitText=k=>k==='budget'?'Chờ hạn mức an toàn của web':k==='key'?'Chờ khung giờ tiếp theo của khóa API':'Chờ lượt đang chạy';
+const waitText=k=>k==='rpm'?'Chờ giới hạn 10 yêu cầu/phút':k==='budget'?'Chờ hạn mức âm thanh/chi phí dùng chung':k==='key'?'Chờ khung giờ tiếp theo của khóa API':k==='window'?'Chờ ô xử lý trống':'Chờ lượt dùng chung đang xử lý';
 export async function runQueue({scope,load,save,create=save,jobId,call,prepareChunk=async()=>undefined,hashesFor,overlapsFor,parallelLimit=0,multiRun=false,bytesFor,signal,progress=()=>{},partial=()=>{},now=Date.now,sleep=s=>new Promise(r=>setTimeout(r,s*1000))}){
  let q=await load();if(!q){q=newQueue({...scope,jobId,now});validateQueue(q,scope);await create(q)}const plan=validateQueue(q,scope);
  const known=()=>q.parts.reduce((n,p)=>n+knownIndices(p).length,0),state=(msg)=>progress(msg,acknowledgedCoreSamples(plan,q.parts)/plan.samples);
@@ -109,7 +110,7 @@ export async function runQueue({scope,load,save,create=save,jobId,call,prepareCh
    // A repeated start contains only hashes, no audio. A racing previous
    // start is serialized by the exact same job ID; duplicate is inspect-only.
    if(p.phase==='starting'&&!v){p.phase='new';await persist()}
-   else if(resumableView(v)&&!v.recoveryRequired&&!v.inFlight&&!v.cancelPending&&v.next===p.outputs.length&&v.count===total&&(!p.lane||v.parallel===p.lane.limit&&!v.closing&&sameIndices(v.completed,knownIndices(p))&&sameIndices(v.pending,[])) ){markFunded(p,v,total);p.phase='active';await persist()}
+   else if(resumableView(v)&&!v.recoveryRequired&&!v.inFlight&&!v.cancelPending&&v.next===p.outputs.length&&v.count===total&&v.planVersion===q.planVersion&&(!p.lane||v.parallel===p.lane.limit&&!v.closing&&sameIndices(v.completed,knownIndices(p))&&sameIndices(v.pending,[])) ){markFunded(p,v,total);p.phase='active';await persist()}
    else throw Object.assign(Error('queue-reconcile-required'),{known:view()});
   }
   if(p.phase==='new'){
@@ -127,14 +128,14 @@ export async function runQueue({scope,load,save,create=save,jobId,call,prepareCh
     if(!overlapsFor||parallelLimit<p.lane.limit)throw Error('queue-configuration-changed');
     overlaps=await overlapsFor(part);check(signal);if(!Array.isArray(overlaps)||overlaps.length!==total-1||overlaps.some(h=>!digest.test(h)))throw Error('queue-hashes');
    }
-   const manifest=new TextEncoder().encode(JSON.stringify({samples:part.to-part.from,hashes,...(p.previousJob?{previousJob:p.previousJob}:q.runNonce!==undefined?{independentRun:'v1'}:{}),...(p.lane?{parallel:p.lane.limit,overlaps,scheduler:multiRun?'multi-slot-v1':'parked-slot-v1'}:{})}));
+   const manifest=new TextEncoder().encode(JSON.stringify({samples:part.to-part.from,hashes,...(q.planVersion!==undefined?{planVersion:q.planVersion}:{}),...(p.previousJob?{previousJob:p.previousJob}:q.runNonce!==undefined?{independentRun:'v1'}:{}),...(p.lane?{parallel:p.lane.limit,overlaps,scheduler:multiRun?'multi-slot-v1':'parked-slot-v1'}:{})}));
    for(;;){
     check(signal);p.phase='starting';await persist();state('Chuẩn bị phần '+(i+1)+' / '+plan.parts.length+'…');
     const a=await call(p.id,'start',manifest,0);
-    if(a.status===200&&a.data.code==='reserved'&&a.data.count===total&&a.data.billedSeconds===part.plan.billed&&(!p.lane||a.data.parallel===p.lane.limit)){markFunded(p,a.data,total);p.phase='active';await persist();break}
+    if(a.status===200&&a.data.code==='reserved'&&a.data.count===total&&a.data.planVersion===q.planVersion&&a.data.billedSeconds===part.plan.billed&&(!p.lane||a.data.parallel===p.lane.limit)){markFunded(p,a.data,total);p.phase='active';await persist();break}
     if(a.status===409&&a.data.code==='client-update-required')throw Error('queue-preference-update');
     if(a.status===409&&a.data.code==='duplicate-job'){
-     const v=await inspect(p);if(resumableView(v)&&!v.recoveryRequired&&!v.inFlight&&!v.cancelPending&&v.next===0&&v.count===total&&(!p.lane||v.parallel===p.lane.limit&&!v.closing&&sameIndices(v.completed,[])&&sameIndices(v.pending,[]))){markFunded(p,v,total);p.phase='active';await persist();break}
+     const v=await inspect(p);if(resumableView(v)&&!v.recoveryRequired&&!v.inFlight&&!v.cancelPending&&v.next===0&&v.count===total&&v.planVersion===q.planVersion&&(!p.lane||v.parallel===p.lane.limit&&!v.closing&&sameIndices(v.completed,[])&&sameIndices(v.pending,[]))){markFunded(p,v,total);p.phase='active';await persist();break}
      if(plan.parts.length===1&&!v){
       // The exact payload was already accepted under a different ID, but
       // no local/verified predecessor exists. No replay, no invented link.
@@ -291,7 +292,7 @@ async function runParallelPart({p,part,persist,call,prepareChunk,bytesFor,signal
   const first=p.outputs.length,indices=[];
   if(p.progressiveBudget===true){
    const a=await call(p.id,'inspect',new Uint8Array(0),0),v=a?.data,q=waveBudget(v,total,first,l.limit,knownIndices(p));
-   if(a?.status!==200||v?.code!=='job-view'||!resumableView(v)||v.inFlight||v.cancelPending||v.recoveryRequired||v.next!==first||v.count!==total||v.parallel!==l.limit||v.closing||
+   if(a?.status!==200||v?.code!=='job-view'||!resumableView(v)||v.inFlight||v.cancelPending||v.recoveryRequired||v.next!==first||v.count!==total||v.planVersion!==part.plan.planVersion||v.parallel!==l.limit||v.closing||
     !sameIndices(v.completed,knownIndices(p))||!sameIndices(v.pending,[])||!q)throw stop('queue-reconcile-required');
    if(!q.eligible.length){
     const seconds=waitSecs(q.retryAfter);if(!seconds)throw stop('queue-limit-wait');
@@ -317,7 +318,7 @@ async function runParallelPart({p,part,persist,call,prepareChunk,bytesFor,signal
    return update(()=>{
     const code=a.data?.code,seconds=waitSecs(a.data?.retryAfter);
     if(a.status===429&&seconds&&(['preflight-rpm','preflight-window'].includes(code)&&seconds<=60||(code==='preflight-budget'||p.progressiveBudget===true&&['preflight-turn','preflight-key'].includes(code))&&a.data.notDispatched===true)){
-     l.pending=l.pending.filter(x=>x!==i);if(seconds>=wait){wait=seconds;waitKind=code==='preflight-budget'?'budget':code==='preflight-key'?'key':'turn'}return;
+     l.pending=l.pending.filter(x=>x!==i);if(seconds>=wait){wait=seconds;waitKind=code==='preflight-rpm'?'rpm':code==='preflight-window'?'window':code==='preflight-budget'?'budget':code==='preflight-key'?'key':'turn'}return;
     }
     if(a.status!==200||!validOutput(a.data,i,part.plan.chunks[i])){
      fatal??='queue-'+String(code||'unknown');p.phase='stopped';p.reason=String(code||'unknown');return;
