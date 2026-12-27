@@ -6,6 +6,7 @@ const DATA_MANIFEST_PIN="a0eefc7445c4d5e75a832bfed927a1cf335d8516ef96dc5ce3f02fe
 const PART_DIR="/assets/kanjivg/components-r20260714/",PART_MANIFEST_PIN="d5729c93c2b6431eda7c93ec1e4542ee86b0c665140f06c9926ea742002cb240";
 const FONT_CSS="/assets/character-library/fonts/v1/library-glyphs.css";
 const VIETNAMESE_PIN="bbe38407dac6fc9aebc1005c55af48de7b6ba3c63ab4fe01419212f156ba5a11",VIETNAMESE_BYTES=488669;
+const MEANING_PIN="b2a87cb34db58a2290e854dd7aeb2748845f52c00fa6490023e32a24bddeef88",MEANING_BYTES=71951;
 const PAGE=60,nf=new Intl.NumberFormat("vi-VN"),fmt=n=>nf.format(n);
 const cp=g=>g.codePointAt(0),hex=n=>n.toString(16).toUpperCase().padStart(4,"0"),cpLabel=g=>[...g].map(c=>"U+"+hex(cp(c))).join(" ");
 const html=(tag,klass,text)=>{const e=document.createElement(tag);if(klass)e.className=klass;if(text!==undefined)e.textContent=String(text);return e};
@@ -98,11 +99,32 @@ function mergeVietnamese(catalog,data){
  for(const [g,v] of map)entries.get(g).vn=v;
  catalog.vnLoaded=true;catalog.vnCount=total;return catalog;
 }
+function mergeMeanings(catalog,data){
+ if(data?.schema!=="km-vietnamese-meanings-v1"||data.baseKanjidicSHA256!==catalog.manifest.sha256||data.license!=="CC-BY-SA-4.0"||!Array.isArray(data.rows)||data.rows.length!==2387)throw Error("Vietnamese meaning schema");
+ const entries=new Map(catalog.entries.filter(e=>e.kind==="kanji").map(e=>[e.glyph,e])),map=new Map();
+ let dino=0,orme=0,joyo=0;
+ for(const row of data.rows){
+  if(!Array.isArray(row)||row.length!==3||!literalOK(row[0])||!entries.has(row[0])||map.has(row[0])||typeof row[1]!=="string"||!row[1].trim()||row[1].length>256||row[1]!==row[1].normalize("NFC")||/[<>\u0000-\u001f\u007f]/u.test(row[1])||![0,1].includes(row[2]))throw Error("Vietnamese meaning row");
+  const [g,text,source]=row,e=entries.get(g);if(!e.en?.length)throw Error("meaning source");
+  dino+=Number(source===0);orme+=Number(source===1);joyo+=Number(e.group==="joyo");map.set(g,{text,source});
+ }
+ if(dino!==2140||orme!==247||joyo!==2136||data.counts?.total!==map.size||data.counts?.joyo!==joyo)throw Error("meaning coverage");
+ const add=data.additionalTranslations;
+ if(!Array.isArray(add)||add.length!==1||!Array.isArray(add[0])||add[0].length!==3||add[0][0]!=="並"||JSON.stringify(add[0][1])!==JSON.stringify(entries.get("並")?.en)||typeof add[0][2]!=="string"||!add[0][2].trim()||add[0][2].length>256||add[0][2]!==add[0][2].normalize("NFC")||/[<>\u0000-\u001f\u007f]/u.test(add[0][2])||!map.has("並"))throw Error("translated English meaning");
+ map.get("並").full=add[0][2];
+ for(const [g,v] of map)entries.get(g).viMeaning=v;
+ catalog.meaningsLoaded=true;
+}
+function knownMeaning(entry,curated){
+ const c=curated.get(entry.glyph),v=entry.vn;
+ return c?.meaning||v?.glosses?.at(-1)||entry.viMeaning?.text||"";
+}
 function loadCatalog(){
  if(!catalogPromise)catalogPromise=(async()=>{const m=await verifiedJSON(DATA_DIR,"manifest.json",DATA_MANIFEST_PIN,null,200000,"no-cache");if(m.schema!=="km-kanjidic-v1"||!m.kana||m.kana.file!=="kana-script.json")throw Error("manifest");
- const [kr,ka,vr]=await Promise.all([verifiedJSON(DATA_DIR,"kanjidic.json",m.sha256,m.bytes,12000000),verifiedJSON(DATA_DIR,m.kana.file,m.kana.sha256,m.kana.bytes,1000000),verifiedJSON(DATA_DIR,"vietnamese-readings.json",VIETNAMESE_PIN,VIETNAMESE_BYTES,2000000).catch(()=>null)]);
- const catalog=prepareCatalog(m,kr,ka);catalog.vnLoaded=false;catalog.vnCount=catalog.entries.filter(e=>e.kind==="kanji"&&e.hv).length;
+ const [kr,ka,vr,vm]=await Promise.all([verifiedJSON(DATA_DIR,"kanjidic.json",m.sha256,m.bytes,12000000),verifiedJSON(DATA_DIR,m.kana.file,m.kana.sha256,m.kana.bytes,1000000),verifiedJSON(DATA_DIR,"vietnamese-readings.json",VIETNAMESE_PIN,VIETNAMESE_BYTES,2000000).catch(()=>null),verifiedJSON(DATA_DIR,"vietnamese-meanings.json",MEANING_PIN,MEANING_BYTES,1000000).catch(()=>null)]);
+ const catalog=prepareCatalog(m,kr,ka);catalog.vnLoaded=false;catalog.meaningsLoaded=false;catalog.vnCount=catalog.entries.filter(e=>e.kind==="kanji"&&e.hv).length;
  if(vr)try{mergeVietnamese(catalog,vr)}catch{/* Keep the verified incumbent data available; don't claim missing supplement. */}
+ if(vm)try{mergeMeanings(catalog,vm)}catch{/* Curated and English data remain available. */}
  return catalog})().catch(e=>{catalogPromise=null;throw e});
  return catalogPromise;
 }
@@ -250,7 +272,7 @@ function readingGroups(e){
 function searchIndex(e,curated){
  const c=curated.get(e.glyph),v=e.vn,reads=readingGroups(e).map(x=>({...x,field:field(x.values)}));
  return {glyph:normalizeExact(e.glyph),codes:[...e.glyph].map(g=>"u+"+hex(cp(g)).toLowerCase()),reads,
-  gloss:field(v?.glosses||[]),vi:field([c?.meaning,c?.card?.vi]),en:field(e.en||[]),
+  gloss:field(v?.glosses||[]),vi:field([c?.meaning,c?.card?.vi,e.viMeaning?.text,e.viMeaning?.full]),en:field(e.en||[]),
   roman:field([e.roman]),name:field([e.name]),
   ja:[e.glyph,...(e.on||[]),...(e.kun||[]),...(e.nanori||[]),c?.reading].filter(Boolean).flatMap(x=>[normalizeExact(x),normalizeExact(compact(x))])
  };
@@ -303,21 +325,21 @@ function scoreEntry(e,i,q){
  return best===Infinity?-1:best;
 }
 function summary(entry,curated,q=null){
- const c=curated.get(entry.glyph),v=entry.vn;
+ const v=entry.vn,meaning=knownMeaning(entry,curated);
  if(entry.kind!=="kanji")return entry.roman||groupLabels[entry.group]||"";
  if(q?.raw&&!q.japanese&&!q.code){
   for(const g of readingGroups(entry)){
-   const f=field(g.values);if(matchField(f,q)>=0||!q.accented&&matchField(f,q,true)>=0)return g.label+": "+g.values.join(" · ");
+   const f=field(g.values);if(matchField(f,q)>=0||!q.accented&&matchField(f,q,true)>=0)return (meaning?meaning+" · ":"")+g.label+": "+g.values.join(" · ");
   }
   if(v?.glosses.length&&(matchField(field(v.glosses),q)>=0||!q.accented&&matchField(field(v.glosses),q,true)>=0))return v.glosses[v.glosses.length-1];
  }
- if(c?.meaning)return c.meaning;
+ if(meaning)return meaning;
+ if(entry.en?.length)return "EN: "+entry.en[0];
  if(v?.thieu.length)return "Hán–Việt: "+v.thieu.join(" · ");
  if(v?.kanjidic.length)return "Âm Việt: "+v.kanjidic.join(" · ");
  if(v?.phong.length)return "Hán–Việt: "+v.phong.join(" · ");
  if(v?.variant)return "Âm theo "+v.variant[0]+": "+v.variant[1].join(" · ");
  if(entry.hv)return "Âm Việt: "+entry.hv;
- if(entry.en?.length)return "EN: "+entry.en[0];
  return entry.on?.[0]||entry.kun?.[0]||cpLabel(entry.glyph);
 }
 function audioInfo(entry,c){
@@ -350,6 +372,7 @@ function openDetail(host,entry,curated,opener){
  if(entry.kind==="kanji"){
   if(c?.meaning)detailRow(dl,"Nghĩa Việt · "+c.label,c.meaning);
   if(c?.card?.vi&&c.card.vi!==c.meaning)detailRow(dl,"Nghĩa Việt · Thẻ học",c.card.vi);
+  if(!c?.meaning){const gloss=entry.vn?.glosses?.at(-1),v=entry.viMeaning;if(gloss)detailRow(dl,"Nghĩa tiếng Việt",gloss);else if(v)detailRow(dl,v.source===0?"Nghĩa tiếng Việt":"Nghĩa tiếng Việt · bản dịch tham khảo",v.full||v.text)}
   detailRow(dl,"Âm On",(entry.on||[]).join(" · "),true);
   detailRow(dl,"Âm Kun",(entry.kun||[]).join(" · "),true);
   if(entry.nanori?.length)detailRow(dl,"Tên riêng",(entry.nanori||[]).join(" · "),true);
@@ -357,10 +380,9 @@ function openDetail(host,entry,curated,opener){
   const showReading=(label,values)=>{const distinct=values.filter(x=>!shown.has(normalizeExact(x)));if(distinct.length){detailRow(dl,label,distinct.join(" · "));distinct.forEach(x=>shown.add(normalizeExact(x)))}};
   if(v){showReading("Hán–Việt (Thiều Chửu)",v.thieu);showReading("Âm Việt (KANJIDIC2)",v.kanjidic);showReading("Hán–Việt (Phong Phan)",v.phong);
    if(v.variant)detailRow(dl,"Âm theo dị thể "+v.variant[0],v.variant[1].join(" · ")+" (KANJIDIC2)");
-   if(!c?.meaning&&v.glosses.length)detailRow(dl,"Nghĩa Việt",v.glosses[v.glosses.length-1]);
   }
   if(entry.hv)showReading("Âm Việt (Unihan)",[entry.hv]);
-  if(entry.en?.length)detailRow(dl,"Nghĩa tiếng Anh",entry.en.join("; "));else if(!c?.meaning)detailRow(dl,"Nghĩa","Chưa có dữ liệu nghĩa");
+  if(entry.en?.length)detailRow(dl,"Nghĩa tiếng Anh",entry.en.join("; "));else if(!knownMeaning(entry,curated))detailRow(dl,"Nghĩa","Chưa có dữ liệu nghĩa");
   if(entry.strokes)detailRow(dl,"Số nét (KANJIDIC2)",entry.strokes);
   if(entry.radical)detailRow(dl,"Bộ thủ",String.fromCodePoint(0x2f00+entry.radical-1)+" · số "+entry.radical,true);
   if(entry.freq)detailRow(dl,"Tần suất",fmt(entry.freq)+" (KANJIDIC2)");
@@ -379,7 +401,8 @@ function openDetail(host,entry,curated,opener){
  dialog.append(actions,status);
  const foot=html("footer","km-char-detail-foot");
  if(entry.kind==="kanji")foot.append(link("KANJIDIC2","https://www.edrdg.org/wiki/KANJIDIC_Project.html"),html("span","", " · "),link("Unihan","https://www.unicode.org/reports/tr38/"),html("span",""," · "),link("Nguồn âm Việt",DATA_DIR+"VIETNAMESE-READINGS-NOTICE.txt"));
- else foot.append(link("Unicode 18.0","https://www.unicode.org/versions/Unicode18.0.0/"));
+ if(entry.kind==="kanji"&&entry.viMeaning)foot.append(html("span",""," · "),link("Nguồn nghĩa Việt",DATA_DIR+"VIETNAMESE-MEANINGS-NOTICE.txt"));
+  else if(entry.kind!=="kanji")foot.append(link("Unicode 18.0","https://www.unicode.org/versions/Unicode18.0.0/"));
  foot.append(html("span",""," · "),link("KanjiVG","https://kanjivg.tagaini.net/"));dialog.append(foot);
  close.onclick=()=>dialog.close();dialog.addEventListener("close",()=>{if(strokeOwner?.dialog===dialog&&strokeDialog.open)strokeDialog.close();window.KM_AUDIO?.stop();if(opener.isConnected)opener.focus({preventScroll:true});dialog.remove()},{once:true});
  host.append(dialog);dialog.showModal();close.focus({preventScroll:true});
@@ -419,9 +442,9 @@ function mount(host,{cards=[],n4=[]}={}){
  for(const [k,b] of Object.entries(tabButtons))b.onclick=()=>{if(state.script===k)return;state.script=k;state.group="all";state.page=0;options();select()};
  group.onchange=()=>{state.group=group.value;state.page=0;select()};
  q.oninput=()=>{state.q=q.value;state.page=0;clearTimeout(timer);timer=setTimeout(()=>{if(live())select()},70)};
- function strokeScope(){if(!live()||!catalog)return;const n=strokeManifest?catalog.entries.filter(e=>e.kind==="kanji"&&(hasCuratedStroke(e.glyph)||strokeManifest.coverage.has(cp(e.glyph)))).length:null;scope.textContent=fmt(catalog.kanjiCount)+" Kanji JIS · "+fmt(catalog.kanaCount)+" ký tự kana Unicode 18 · "+fmt(catalog.comboCount)+" âm ghép"+(n===null?"":" · "+fmt(n)+"/"+fmt(catalog.kanjiCount)+" Kanji có nét mẫu")+" · Âm Việt "+fmt(catalog.vnCount)+"/"+fmt(catalog.kanjiCount)+(catalog.vnLoaded?"":" (chưa tải bổ sung)")}
- async function boot(){retry.hidden=true;count.textContent="Đang tải dữ liệu chữ…";try{catalog=await loadCatalog();if(!live())return;entries=catalog.entries;index=new Map(entries.map(e=>[e.id,searchIndex(e,curated)]));for(const [k,b] of Object.entries(tabButtons)){const n=k==="all"?entries.length:entries.filter(e=>e.kind===k).length;b.textContent=scriptLabels[k]+" "+fmt(n);b.disabled=false}q.disabled=group.disabled=false;options();strokeScope();select();retry.hidden=catalog.vnLoaded;void loadStrokeManifest().then(strokeScope).catch(()=>{})}catch{if(live()){count.textContent="Chưa tải được thư viện chữ. Kiểm tra kết nối.";retry.hidden=false;}}}
- retry.onclick=()=>{if(catalog&&!catalog.vnLoaded)catalogPromise=null;void boot()};void boot();
+ function strokeScope(){if(!live()||!catalog)return;const n=strokeManifest?catalog.entries.filter(e=>e.kind==="kanji"&&(hasCuratedStroke(e.glyph)||strokeManifest.coverage.has(cp(e.glyph)))).length:null;scope.textContent=fmt(catalog.kanjiCount)+" Kanji JIS · "+fmt(catalog.kanaCount)+" ký tự kana Unicode 18 · "+fmt(catalog.comboCount)+" âm ghép"+(n===null?"":" · "+fmt(n)+"/"+fmt(catalog.kanjiCount)+" Kanji có nét mẫu")+" · Âm Việt "+fmt(catalog.vnCount)+"/"+fmt(catalog.kanjiCount)+(catalog.vnLoaded?"":" (chưa tải bổ sung)")+" · Nghĩa Việt "+fmt(catalog.entries.filter(e=>e.kind==="kanji"&&knownMeaning(e,curated)).length)+"/"+fmt(catalog.kanjiCount)+(catalog.meaningsLoaded?"":" (chưa tải bổ sung)")}
+ async function boot(){retry.hidden=true;count.textContent="Đang tải dữ liệu chữ…";try{catalog=await loadCatalog();if(!live())return;entries=catalog.entries;index=new Map(entries.map(e=>[e.id,searchIndex(e,curated)]));for(const [k,b] of Object.entries(tabButtons)){const n=k==="all"?entries.length:entries.filter(e=>e.kind===k).length;b.textContent=scriptLabels[k]+" "+fmt(n);b.disabled=false}q.disabled=group.disabled=false;options();strokeScope();select();retry.hidden=catalog.vnLoaded&&catalog.meaningsLoaded;void loadStrokeManifest().then(strokeScope).catch(()=>{})}catch{if(live()){count.textContent="Chưa tải được thư viện chữ. Kiểm tra kết nối.";retry.hidden=false;}}}
+ retry.onclick=()=>{if(catalog&&(!catalog.vnLoaded||!catalog.meaningsLoaded))catalogPromise=null;void boot()};void boot();
 }
 return Object.freeze({mount});
 })();

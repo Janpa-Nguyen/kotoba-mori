@@ -1,18 +1,18 @@
 {
   "schema": 1,
-  "release": "V268",
+  "release": "V269",
   "applicationTitle": "Kotoba Mori v24.3",
   "canonical": "https://kotoba-mori.vercel.app",
   "publicSourceSnapshot": true,
   "fullPackedRuntimeIncludedInGit": false,
   "mapEncoding": "UTF-8, sorted ordinal relative POSIX path, tab bytes, tab lowercase SHA256, LF",
-  "packedMapSHA256": "d767fd079c5b131d01dee88ab78b4c4424a6e31a1dc2018f0cba5a3205346965",
-  "staticMapSHA256": "776394ed40bf4cdb399cc22a1f3f6e4eb839985c483cbb54f05726ec6e61474a",
-  "functionsMapSHA256": "23e1b0dd2e29680c2856cd134f3df5f0eb0a8d85689c857f2f2077073e092f46",
+  "packedMapSHA256": "4ea53ddf0db9af4e600a35431da82876456e058bc712f7c7648a3bc8d6c8a038",
+  "staticMapSHA256": "b09bb9270501a9e1fc1056814139b46b2fa0010cabe55f531a7d38154f2580d3",
+  "functionsMapSHA256": "b3df618a68f8c601391c41d5226c28e32c0f070648f7a4f6d13f5198c792ffad",
   "counts": {
-    "packedFiles": 3429,
-    "packedBytes": 326848131,
-    "exact": 382,
+    "packedFiles": 3432,
+    "packedBytes": 326945982,
+    "exact": 385,
     "owner-controlled-release": 3043,
     "redacted-template": 4
   },
@@ -5407,8 +5407,8 @@
     },
     {
       "path": "functions/api/groq-pilot.func/server/groq-bootstrap.mjs",
-      "bytes": 11484,
-      "sha256": "bc6ff3cf6a4a7d0f126af20cd2a07fb4d1b976950a2d0b0a59d1c3988c4e1d27",
+      "bytes": 11490,
+      "sha256": "bb777a3209a461aaa98dcee6c3cb573e8f0243b942fb2cb6beb61b19dcbcf28f",
       "input": "owner-controlled-release"
     },
     {
@@ -5422,21 +5422,21 @@
     },
     {
       "path": "functions/api/groq-pilot.func/server/groq-long.mjs",
-      "bytes": 125770,
-      "sha256": "2c4cf1127d4465a7da62a22958d903407225e548dd60a501a99915f9991033d3",
+      "bytes": 126382,
+      "sha256": "a42a70beaa76ce11a9d13eb3211e8a30eeb8cfef2c123e222df098312bbead36",
       "input": "redacted-template",
       "repoPath": "api-source/groq-pilot/server/groq-long.mjs",
-      "repoBytes": 124746,
-      "repoSHA256": "5d17e25679bf4d259a1c5baee26c62c377295f43e2db55d927446cf010433a5d"
+      "repoBytes": 125230,
+      "repoSHA256": "c30e1dccd60f65075a6499c104cfe3cf786671399b654c9a9168d0e8506c0aed"
     },
     {
       "path": "functions/api/groq-pilot.func/server/groq-server.mjs",
-      "bytes": 13741,
-      "sha256": "64c60b3304bd503d7f6d631aee3c68995fe448d4d3bd23da0a228b8e7fb94c36",
+      "bytes": 13776,
+      "sha256": "4897c89725d045c58f4701fcf64d005307346276a2208161fc0545a255e24c3a",
       "input": "exact",
       "repoPath": "api-source/groq-pilot/server/groq-server.mjs",
-      "repoBytes": 13741,
-      "repoSHA256": "64c60b3304bd503d7f6d631aee3c68995fe448d4d3bd23da0a228b8e7fb94c36"
+      "repoBytes": 13776,
+      "repoSHA256": "4897c89725d045c58f4701fcf64d005307346276a2208161fc0545a255e24c3a"
     },
     {
       "path": "functions/api/groq-pilot.func/server/groq-unique-owner-diagnostic.mjs",
@@ -10808,17 +10808,17 @@
     {
       "path": "functions/api/ocr-vision.func/server/vision-owner-preview.mjs",
       "bytes": 9872,
-      "sha256": "7f65a39d409696a7297bbbf3b140df73be83318dec1ed966c8bb607b71797400",
+      "sha256": "4ea2ea10cd0df7b4c5b201bdd548de0b64ae5090faa9949136367ef8356edab4",
       "input": "owner-controlled-release"
     },
     {
       "path": "functions/api/ocr-vision.func/server/vision-wif-integration.mjs",
-      "bytes": 14830,
-      "sha256": "66a1934bdc9238dd561ba20fd56d20da3813f2555ad394407a68b0a996f1bc66",
+      "bytes": 14819,
+      "sha256": "a182be3c0b6a41334450e6f69f43be466dd86ac11bbf78ef56d5a14b5073898c",
       "input": "redacted-template",
       "repoPath": "api-source/ocr-vision/server/vision-wif-integration.mjs",
-      "repoBytes": 14767,
-      "repoSHA256": "6ae9c1d24153f9b5500470bb0c0e70e09ab2b6c4c45211604d9fe6affdbe371b"
+      "repoBytes": 14756,
+      "repoSHA256": "b56cb3ee187695e97dc0c4981dc46bab8d33c4682ea8209f0bb6d408d8b05506"
     },
     {
       "path": "static/app.js",
@@ -11235,6 +11235,24 @@
       "repoSHA256": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96"
     },
     {
+      "path": "static/assets/character-library/v1/VI-MEANINGS-CC-BY-SA-4.0.txt",
+      "bytes": 20138,
+      "sha256": "28a9529c7d0bb4dc51f4bf5c116a3d16ef247a052f7591466768ddf563fd1cf5",
+      "input": "exact",
+      "repoPath": "dist/assets/character-library/v1/VI-MEANINGS-CC-BY-SA-4.0.txt",
+      "repoBytes": 20138,
+      "repoSHA256": "28a9529c7d0bb4dc51f4bf5c116a3d16ef247a052f7591466768ddf563fd1cf5"
+    },
+    {
+      "path": "static/assets/character-library/v1/VIETNAMESE-MEANINGS-NOTICE.txt",
+      "bytes": 2087,
+      "sha256": "a005f63e8e8623f049d9cb28194ff106d1a8d47e148b573b738f336bc0949b80",
+      "input": "exact",
+      "repoPath": "dist/assets/character-library/v1/VIETNAMESE-MEANINGS-NOTICE.txt",
+      "repoBytes": 2087,
+      "repoSHA256": "a005f63e8e8623f049d9cb28194ff106d1a8d47e148b573b738f336bc0949b80"
+    },
+    {
       "path": "static/assets/character-library/v1/VIETNAMESE-READINGS-NOTICE.txt",
       "bytes": 1606,
       "sha256": "160ed9ba3c8feba89a675a690866f026ef7799518b31bed5e31ee6bf06dccded",
@@ -11269,6 +11287,15 @@
       "repoPath": "dist/assets/character-library/v1/manifest.json",
       "repoBytes": 5384,
       "repoSHA256": "a0eefc7445c4d5e75a832bfed927a1cf335d8516ef96dc5ce3f02fe691e91200"
+    },
+    {
+      "path": "static/assets/character-library/v1/vietnamese-meanings.json",
+      "bytes": 71951,
+      "sha256": "b2a87cb34db58a2290e854dd7aeb2748845f52c00fa6490023e32a24bddeef88",
+      "input": "exact",
+      "repoPath": "dist/assets/character-library/v1/vietnamese-meanings.json",
+      "repoBytes": 71951,
+      "repoSHA256": "b2a87cb34db58a2290e854dd7aeb2748845f52c00fa6490023e32a24bddeef88"
     },
     {
       "path": "static/assets/character-library/v1/vietnamese-readings.json",
@@ -13042,12 +13069,12 @@
     },
     {
       "path": "static/character-library.js",
-      "bytes": 41045,
-      "sha256": "fbd9980b92b464a9a2be38f736b6a0440d6bd0de0fc3dab2e4766b12725b4f3c",
+      "bytes": 43782,
+      "sha256": "c452966d4518ec21a11764771158762a2b57c1ab0fec287f7f82556f920a3150",
       "input": "exact",
       "repoPath": "dist/character-library.js",
-      "repoBytes": 41045,
-      "repoSHA256": "fbd9980b92b464a9a2be38f736b6a0440d6bd0de0fc3dab2e4766b12725b4f3c"
+      "repoBytes": 43782,
+      "repoSHA256": "c452966d4518ec21a11764771158762a2b57c1ab0fec287f7f82556f920a3150"
     },
     {
       "path": "static/dojo.css",
@@ -14566,12 +14593,12 @@
     },
     {
       "path": "static/sw.js",
-      "bytes": 169245,
-      "sha256": "c20e036e9fbf6cf5648b0a4b794175505d6be49c6e863a5fc5187b09fe526f15",
+      "bytes": 169249,
+      "sha256": "d8896ad6ea146852fc05449981594c1da6982d5f653977513a3cc4377dfdee15",
       "input": "exact",
       "repoPath": "dist/sw.js",
-      "repoBytes": 169245,
-      "repoSHA256": "c20e036e9fbf6cf5648b0a4b794175505d6be49c6e863a5fc5187b09fe526f15"
+      "repoBytes": 169249,
+      "repoSHA256": "d8896ad6ea146852fc05449981594c1da6982d5f653977513a3cc4377dfdee15"
     },
     {
       "path": "static/transcribe/app.js",
@@ -14947,8 +14974,8 @@
     },
     {
       "path": "static/transcribe/groq-client.js",
-      "bytes": 29146,
-      "sha256": "1f097cd02892b260e7703a36831e4bebc99609dafc4c52613fd2dd854eb1a7c8",
+      "bytes": 29438,
+      "sha256": "748a0d4c19da00aa146326ad8c432e6f568b4b001cfecefaee5f9d52f5b64559",
       "input": "redacted-template",
       "repoPath": "dist/transcribe/groq-client.js",
       "repoBytes": 12679,
@@ -21752,23 +21779,28 @@
   ],
   "verifiedProductionReleaseMaps": {
     "encoding": "lowercase sha256, two ASCII spaces, relative POSIX path, LF; sorted path; static/functions rooted independently",
-    "output": "7dd4886cdb6e4cc1a8b177b4c3abba6d3d25888afc9f5be0223ac241b9c303b2",
-    "static": "21bcfa5817e45a062ecd18ac76e1772c68269788fc22c44a5eea5bc2bd5dd977",
-    "functions": "3bb569be33a688a5e03ebfe258ac6300bdcea8bf76836f617b7615d4547c1227",
-    "outputScope": ".vercel/output subtree only; static, functions and output config; 3429 files / 326848131 bytes"
+    "output": "b792021929b5a6e97fb347d68ad7648621cdf7799174b4d6712a30c066c32883",
+    "static": "e2c551585e96522ad0e6c3471bcf8479d0164a12c680e5ca19182736aa5bcb0f",
+    "functions": "7bc8cd4c947584dc470dc7efb1154f127ab52b52d17ac9c42059ef13ff93d752",
+    "outputScope": ".vercel/output subtree only; static, functions and output config; 3432 files / 326945982 bytes"
   },
   "ownerHeldWholeStageReceiptReference": {
-    "scope": "Entire independently verified owner-held V268 stage directory, including three non-output metadata/receipt files intentionally excluded from the public source snapshot and packed-output reconstruction. This is a packed byte-map receipt, not by itself proof of current live activation.",
-    "files": 3432,
-    "bytes": 326851710,
-    "mapSHA256": "615a4283988a613d78182ed664749275ccba13af3c4b72e6a80916b70c240a41",
-    "outputSubtreeMapSHA256": "7dd4886cdb6e4cc1a8b177b4c3abba6d3d25888afc9f5be0223ac241b9c303b2"
+    "scope": "Entire independently verified owner-held V269 stage directory, including three non-output metadata/receipt files intentionally excluded from the public source snapshot and packed-output reconstruction. This is a packed byte-map receipt, not by itself proof of current live activation.",
+    "files": 3435,
+    "bytes": 326949561,
+    "mapSHA256": "c43db589cabd3466db51364cd3583d3c86ecbff4b74c15e65cc00491f93ac613",
+    "outputSubtreeMapSHA256": "b792021929b5a6e97fb347d68ad7648621cdf7799174b4d6712a30c066c32883"
   },
   "auxiliarySourceFiles": [
     {
       "path": "docs/character-library-refresh.md",
-      "bytes": 3974,
-      "sha256": "92bc9037bcf25bf0e902d48496440abb94733726c522a0bdd0d28952209fa7da"
+      "bytes": 5913,
+      "sha256": "b8910d5b28af1f48b647d46e2476e5b817f082af12472ca00212a741ceb01074"
+    },
+    {
+      "path": "scripts/character-library/build-vietnamese-meanings.py",
+      "bytes": 7949,
+      "sha256": "8e019e6727895dfe477270ae65dd2257e8a4f327bb63b0cd4de2e536ca5e584f"
     },
     {
       "path": "scripts/character-library/build-vietnamese-readings.py",
@@ -21811,7 +21843,7 @@
     "offlineRebuildVerified": true,
     "runtimeStillOwnerControlled": true
   },
-  "releaseGate": "Exact V268 offline candidate; separate canonical deployment and API activation proof is required before public source publication.",
+  "releaseGate": "Exact V269 offline candidate; separate canonical deployment and API activation proof is required before public source publication.",
   "ocrCustomerMode": {
     "mode": "approved-adult-vn-v2",
     "scope": "owner-managed approved adult Vietnam cohort only",
@@ -21840,5 +21872,21 @@
     "unihanAndVietnameseSourceLabelsSeparated": true,
     "variantReferenceCount": 1,
     "noInventedReadings": true
+  },
+  "vietnameseMeaningReference": {
+    "coverage": {
+      "total": 2387,
+      "joyo": 2136,
+      "dino": 2140,
+      "ormeUnreviewedReference": 247,
+      "englishOnly": 7997,
+      "noEnOrVi": 2724,
+      "standaloneFullTranslation": "並"
+    },
+    "literalIdentityPreserved": true,
+    "curatedMeaningsPriority": true,
+    "englishSourcePreserved": true,
+    "kanjiKeyReferenceUnreviewed": true,
+    "noInventedMeanings": true
   }
 }

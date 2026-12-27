@@ -82,7 +82,7 @@ export function selfDeclarationSameModeRebindPreview(old,incumbentCfg,targetCfg,
  if(!validState(document,targetCfg,{enabled:false})||digest([document.lastNow,document.attempts,document.grants])!==digest([old.lastNow,old.attempts,old.grants]))throw Error('self-same-mode-rebind-ineligible');
  return {collection:LEDGER_COLLECTION,id:LEDGER_ID,project:targetCfg.projectId,database:targetCfg.databaseId,document,proof:{sourceVersion:2,targetVersion:2,sourceDigest:digest(old),targetDigest:digest(document),historyDigest:digest([old.lastNow,old.attempts]),grantsDigest:digest(old.grants),sourceBinding:incumbentCfg.binding,targetBinding:targetCfg.binding,attempts:old.attempts.length,grants:old.grants.length,lastNow:old.lastNow,sourceDeployment:incumbentCfg.wif.deploymentId,targetDeployment:targetCfg.wif.deploymentId}};
 }
-// V267 owner-approved cohort rebind from exact V266 SELF mode. Existing grants
+// V269 same approved cohort rebind from exact V268. Existing grants
 // are genuine previously provisioned records; no new customer rights or grant writes; same approved cohort.
 // Preserve expired rows too. Runtime independently checks current grant expiry.
 export function approvedCohortRebindPreview(old,incumbentCfg,targetCfg,now){

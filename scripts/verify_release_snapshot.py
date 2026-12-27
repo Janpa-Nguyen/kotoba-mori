@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify public source and reproduce exact V268 pack from authorized local release inputs.
+"""Verify public source and reproduce exact V269 pack from authorized local release inputs.
 No network, provider calls, secret reads outside the supplied release directory, or overwrite.
 """
 from pathlib import Path,PurePosixPath
@@ -40,8 +40,8 @@ def ownmap(rows):
 def prodmap(rows,prefix=''):
  return hashlib.sha256(''.join(r['sha256']+'  '+r['path'][len(prefix):]+'\n' for r in rows).encode()).hexdigest()
 def manifest():
- m=json.loads((ROOT/'release/v268-manifest.json').read_bytes())
- if m.get('schema')!=1 or m.get('release')!='V268' or m.get('fullPackedRuntimeIncludedInGit') is not False:raise ValueError('unexpected release manifest')
+ m=json.loads((ROOT/'release/v269-manifest.json').read_bytes())
+ if m.get('schema')!=1 or m.get('release')!='V269' or m.get('fullPackedRuntimeIncludedInGit') is not False:raise ValueError('unexpected release manifest')
  rows=m['records'];paths=[r['path'] for r in rows]
  if paths!=sorted(paths) or len(set(x.casefold() for x in paths))!=len(paths):raise ValueError('duplicate or unsorted paths')
  repo_paths=set()
@@ -61,8 +61,8 @@ def manifest():
  maps=m['verifiedProductionReleaseMaps']
  if prodmap(rows)!=maps['output'] or prodmap(st,'static/')!=maps['static'] or prodmap(fu,'functions/')!=maps['functions']:raise ValueError('production map mismatch')
  aux=m.get('auxiliarySourceFiles')
- expected_aux={'sdk-source/firebase-auth/'+n for n in ('bundle.mjs','entry.mjs','package-lock.json','package.json')}|{'scripts/character-library/import-kanjidic.ps1','scripts/character-library/build-vietnamese-readings.py','docs/character-library-refresh.md'}
- if not isinstance(aux,list) or len(aux)!=7 or {x['path'] for x in aux}!=expected_aux:raise ValueError('SDK recipe path set mismatch')
+ expected_aux={'sdk-source/firebase-auth/'+n for n in ('bundle.mjs','entry.mjs','package-lock.json','package.json')}|{'scripts/character-library/import-kanjidic.ps1','scripts/character-library/build-vietnamese-readings.py','scripts/character-library/build-vietnamese-meanings.py','docs/character-library-refresh.md'}
+ if not isinstance(aux,list) or len(aux)!=8 or {x['path'] for x in aux}!=expected_aux:raise ValueError('SDK recipe path set mismatch')
  for x in aux:
   relpath(x['path'])
   if not isinstance(x['bytes'],int) or x['bytes']<0 or len(x['sha256'])!=64 or any(c not in '0123456789abcdef' for c in x['sha256']):raise ValueError('SDK recipe pin')
@@ -110,13 +110,13 @@ def main():
  a=p.parse_args();m=manifest();n=verify_repo(m)
  if a.verify_repo:
   if a.output:p.error('--output only for --materialize')
-  print(f'PASS public source snapshot: {n} mapped files + 7 pinned auxiliary recipe/document files; no provider or deploy. V268 private runtime inputs are not included.')
+  print(f'PASS public source snapshot: {n} mapped files + 8 pinned auxiliary recipe/document files; no provider or deploy. V269 private runtime inputs are not included.')
  elif a.verify_pack:
   if a.output:p.error('--output only for --materialize')
-  verify_pack(m,a.verify_pack);print(f'PASS owner-controlled exact V268 packed release: {m["counts"]["packedFiles"]} files, {m["counts"]["packedBytes"]} bytes.')
+  verify_pack(m,a.verify_pack);print(f'PASS owner-controlled exact V269 packed release: {m["counts"]["packedFiles"]} files, {m["counts"]["packedBytes"]} bytes.')
  else:
   if not a.output:p.error('--materialize requires --output')
-  materialize(m,a.materialize,a.output);print('PASS materialized exact V268 release; no deployment.')
+  materialize(m,a.materialize,a.output);print('PASS materialized exact V269 release; no deployment.')
 if __name__=='__main__':
  try:main()
  except (ValueError,OSError,KeyError,TypeError) as e:print('STOP: '+str(e),file=sys.stderr);sys.exit(1)

@@ -1,0 +1,30 @@
+Kotoba Mori Vietnamese kanji meanings supplement
+License of combined derivative dataset: CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
+Original data licenses remain as stated below.
+
+Dino Kids, Vietnamese meanings (CC0 1.0), https://dino-kids.com/licenses
+Public machine-readable source: https://dino-kids.com/assets/kanji/search-vi.json
+Source SHA-256: c0e92c843973c3f49fdb2238a01b4cd0e64842bcc643c1700fdd379130994471
+Only literal and Vietnamese meaning fields are used; excludes Kanjium, Unihan and reading fields.
+2,140 exact Kotoba glyphs from source (all 2,136 Joyo; one source glyph is outside the catalog).
+CC0 legal code: https://creativecommons.org/publicdomain/zero/1.0/
+
+Kanji Key / orme-jp: https://github.com/orme-jp/jlpt-kanji
+Commit: 32fd9e8a962d3060676f1bb96ab22dbc6cf0758a
+Source SHA-256: 7b02dc894d8cc52da3c4e233eb713cecf85b83653e54b2e757fa0e5efcdb5f05
+CC BY-SA 4.0; full license in VI-MEANINGS-CC-BY-SA-4.0.txt.
+Includes 247 literal/meaning_vi entries not in the Dino Kids overlap.
+Source authors describe Vietnamese glosses as LLM translations from KANJIDIC2 English,
+not reviewed by Vietnamese native speakers. Presented as reference translations; English retained.
+Credits: EDRDG/KANJIDIC2, https://www.edrdg.org/wiki/KANJIDIC_Project.html
+EDRDG license: https://www.edrdg.org/edrdg/licence.html
+Source also credits JMdict, Jonathan Waller (tanos.co.uk) and kanji-data.
+No example words, levels, or other source columns are imported.
+
+Transformations: exact raw Unicode-character join (no folding or variant guessing),
+NFC/trim on Vietnamese gloss only, prefer Dino Kids and use Kanji Key only for unmatched characters,
+sort by codepoint and package compact JSON. Kotoba curated study meanings retain priority.
+A single additional full Vietnamese translation for 並 is an original Kotoba translation
+from that exact pinned KANJIDIC2 English meaning array (CC BY-SA 4.0), not a Dino Kids or Kanji Key translation.
+The existing short Dino gloss is retained. English meanings remain available.
+No Vietnamese meanings are fabricated for absent glyphs.

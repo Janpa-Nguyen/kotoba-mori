@@ -26,3 +26,17 @@ python scripts/character-library/build-vietnamese-readings.py --kanjidic PATH_TO
 ```
 
 The recipe pins the current source snapshot, base catalog, counts and the single attested 𠮟/叱 variant; when updating, review those exact pins and source counts first. Copy only the four generated runtime files from the verified output. Repin the library JavaScript and service-worker core, rerun exact-accent/Unicode/old-browser-cache tests, and retain all source notices. Do not infer missing readings or normalize raw glyph identities.
+
+
+## Vietnamese meaning supplement
+
+The separate `vietnamese-meanings.json` is a literal-preserving Japanese-kanji meaning supplement. It imports the explicitly CC0 Vietnamese meaning column of Dino Kids for 2,140 exact catalog glyphs (all 2,136 Jōyō), plus 247 nonoverlapping CC BY-SA 4.0 Kanji Key (orme-jp/jlpt-kanji) reference translations from English. The latter are not native-speaker reviewed. The full additional meaning of 並 is an individually translated, pinned KANJIDIC2 English gloss; the shorter Dino gloss remains present. Existing curated study meanings retain priority, English source senses are preserved, and missing Vietnamese meanings are not inferred. The overall derivative dataset uses CC BY-SA 4.0; see `VIETNAMESE-MEANINGS-NOTICE.txt` and `VI-MEANINGS-CC-BY-SA-4.0.txt`.
+
+The pinned recipe obtains only the public source files from exact URLs and checks content length and SHA-256. Keep raw upstream data outside the repository. Use a new isolated output directory:
+
+```powershell
+python scripts/character-library/build-vietnamese-meanings.py --base dist/assets/character-library/v1/kanjidic.json --sources PATH_TO_VERIFIED_SOURCES --output NEW_REVIEW_DIRECTORY --download
+python scripts/character-library/build-vietnamese-meanings.py --base dist/assets/character-library/v1/kanjidic.json --sources PATH_TO_VERIFIED_SOURCES --output NEW_REVIEW_DIRECTORY
+```
+
+The second command verifies exact byte-identical regeneration offline. For a future source refresh, carefully review updated licensing, content pins, raw Unicode identities, coverage and translation quality before adjusting the recipe. Copy only the three named generated runtime files; leave the source archives outside Git. Repin the library JavaScript and service-worker core, rerun meaningful translation, accent search, fallback and cache-transition tests. Do not label Hán–Việt readings as Vietnamese meanings or fabricate missing senses.
