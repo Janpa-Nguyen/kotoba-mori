@@ -83,11 +83,11 @@ export function selfDeclarationSameModeRebindPreview(old,incumbentCfg,targetCfg,
  return {collection:LEDGER_COLLECTION,id:LEDGER_ID,project:targetCfg.projectId,database:targetCfg.databaseId,document,proof:{sourceVersion:2,targetVersion:2,sourceDigest:digest(old),targetDigest:digest(document),historyDigest:digest([old.lastNow,old.attempts]),grantsDigest:digest(old.grants),sourceBinding:incumbentCfg.binding,targetBinding:targetCfg.binding,attempts:old.attempts.length,grants:old.grants.length,lastNow:old.lastNow,sourceDeployment:incumbentCfg.wif.deploymentId,targetDeployment:targetCfg.wif.deploymentId}};
 }
 // V267 owner-approved cohort rebind from exact V266 SELF mode. Existing grants
-// are genuine previously provisioned records; no self declarations become grants.
+// are genuine previously provisioned records; no new customer rights or grant writes; same approved cohort.
 // Preserve expired rows too. Runtime independently checks current grant expiry.
 export function approvedCohortRebindPreview(old,incumbentCfg,targetCfg,now){
  const sameScope=incumbentCfg?.wif&&targetCfg?.wif&&Object.keys(incumbentCfg.wif).sort().join(',')===Object.keys(targetCfg.wif).sort().join(',')&&Object.keys(incumbentCfg.wif).every(k=>k==='deploymentId'||incumbentCfg.wif[k]===targetCfg.wif[k]);
- if(!sameScope||incumbentCfg.mode!==SELF_MODE||incumbentCfg.disclosure!==SELF_DISCLOSURE||incumbentCfg.adultClientPolicy!==SELF_SCOPE||targetCfg.mode!==CUSTOMER_MODE||targetCfg.disclosure!==CUSTOMER_DISCLOSURE||Object.hasOwn(targetCfg,'adultClientPolicy')||
+ if(!sameScope||incumbentCfg.mode!==CUSTOMER_MODE||incumbentCfg.disclosure!==CUSTOMER_DISCLOSURE||Object.hasOwn(incumbentCfg,'adultClientPolicy')||targetCfg.mode!==CUSTOMER_MODE||targetCfg.disclosure!==CUSTOMER_DISCLOSURE||Object.hasOwn(targetCfg,'adultClientPolicy')||
   incumbentCfg.regionSource!==REGION_SOURCE||targetCfg.regionSource!==REGION_SOURCE||
   incumbentCfg.wif.deploymentId!=='__PRIVATE_RELEASE_DEPLOYMENT_REQUIRED__'||incumbentCfg.binding!=='__PRIVATE_RELEASE_BINDING_REQUIRED__'||
   incumbentCfg.wif.deploymentId===targetCfg.wif.deploymentId||incumbentCfg.binding===targetCfg.binding||incumbentCfg.origin!==targetCfg.origin||incumbentCfg.model!==targetCfg.model||incumbentCfg.ownerUid!==targetCfg.ownerUid||incumbentCfg.projectId!==targetCfg.projectId||incumbentCfg.databaseId!==targetCfg.databaseId||JSON.stringify(incumbentCfg.policy)!==JSON.stringify(targetCfg.policy)||!validState(old,incumbentCfg)||!Number.isSafeInteger(now)||now-old.lastNow<120000)throw Error('approved-cohort-rebind-ineligible');

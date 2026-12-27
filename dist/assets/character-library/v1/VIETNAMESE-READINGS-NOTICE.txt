@@ -1,0 +1,19 @@
+Vietnamese reading reference supplement, Kotoba Mori.
+Derived dataset distributed under CC BY-SA 4.0 for KANJIDIC2 readings:
+Copyright James William Breen and the Electronic Dictionary Research and Development Group.
+https://www.edrdg.org/wiki/KANJIDIC_Project.html
+https://www.edrdg.org/edrdg/licence.html
+The exact source KANJIDIC2 snapshot is already identified by the base manifest (2026-12-27).
+The r_type=vietnam field denotes Vietnamese readings in Quốc ngữ, not necessarily exclusively Hán-Việt.
+Thiều Chửu Hán-Việt dictionary, catusf/tudien digitization, CC0 1.0:
+https://github.com/catusf/tudien/tree/a7dd918ecc67de8c2d15034f885d919b9295eba4
+Only explicit reading prefixes were extracted; 16 printed stroke-count/punctuation annotations removed.
+Phong Phan, hanviet-pinyin-wordlist, MIT license, only missing direct single-syllable readings:
+https://github.com/ph0ngp/hanviet-pinyin-wordlist/tree/b9923df92c8b55f013001390e37cddd35e986dc1
+The complete CC0 and MIT texts are included alongside this notice.
+𠮟 references the attested variant 叱, not a direct Hán-Việt reading of the separate historical form:
+KANJIDIC2 ucs variant 53F1 and Japanese Agency for Cultural Affairs glyph report p.54.
+https://www.bunka.go.jp/seisaku/bunkashingikai/kokugo/kokugo/kokugo_59/pdf/shiryo_2.pdf#page=54
+Three limited Vietnamese gloss aliases are validated against both KANJIDIC English and Thiều Chửu:
+馬 (horse), 酒 (alcohol), 休 (rest). No generated glosses for the remaining catalog.
+Original glyph identities are never normalized or merged. Missing readings remain unavailable.

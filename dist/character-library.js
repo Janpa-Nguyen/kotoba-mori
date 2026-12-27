@@ -5,6 +5,7 @@ const DATA_DIR="/assets/character-library/v1/",STROKE_DIR="/assets/kanjivg/v1/";
 const DATA_MANIFEST_PIN="a0eefc7445c4d5e75a832bfed927a1cf335d8516ef96dc5ce3f02fe691e91200",STROKE_MANIFEST_PIN="707e6c60cca8986bbcf4c5cd939ad9fd6f8165f0ef3b63b2950aecf3740e258f";
 const PART_DIR="/assets/kanjivg/components-r20260714/",PART_MANIFEST_PIN="d5729c93c2b6431eda7c93ec1e4542ee86b0c665140f06c9926ea742002cb240";
 const FONT_CSS="/assets/character-library/fonts/v1/library-glyphs.css";
+const VIETNAMESE_PIN="bbe38407dac6fc9aebc1005c55af48de7b6ba3c63ab4fe01419212f156ba5a11",VIETNAMESE_BYTES=488669;
 const PAGE=60,nf=new Intl.NumberFormat("vi-VN"),fmt=n=>nf.format(n);
 const cp=g=>g.codePointAt(0),hex=n=>n.toString(16).toUpperCase().padStart(4,"0"),cpLabel=g=>[...g].map(c=>"U+"+hex(cp(c))).join(" ");
 const html=(tag,klass,text)=>{const e=document.createElement(tag);if(klass)e.className=klass;if(text!==undefined)e.textContent=String(text);return e};
@@ -18,7 +19,9 @@ const positive=n=>n===null||Number.isSafeInteger(n)&&n>0;
 const groupGrade=g=>g>=1&&g<=6||g===8?"joyo":g===9||g===10?"name":"other";
 const groupLabels={joyo:"Jōyō",name:"Chữ dùng trong tên",other:"JIS khác",basic:"Cơ bản",voiced:"Âm đục / chữ nhỏ",combo:"Âm ghép",old:"Hiếm / lịch sử",half:"Nửa chiều rộng",sign:"Dấu / ký hiệu"};
 const gradeName=g=>g>=1&&g<=6?"Jōyō · lớp "+g:g===8?"Jōyō · sau tiểu học":g===9?"Jinmeiyō · dùng trong tên":g===10?"Jinmeiyō · biến thể dùng trong tên":"Kanji JIS khác";
-const normalizeSearch=s=>String(s??"").normalize("NFKC").toLocaleLowerCase("vi").replace(/[\u30a1-\u30f6\u30fd-\u30fe]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60)).normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu,"$1").replace(/đ/g,"d").normalize("NFC");
+// Preserve Vietnamese tone marks. Fold only for explicit unaccented input, never for raw glyph identity.
+const normalizeExact=s=>String(s??"").normalize("NFKC").toLocaleLowerCase("vi").replace(/[\u30a1-\u30f6\u30fd-\u30fe]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60)).normalize("NFC").trim();
+const normalizeSearch=s=>normalizeExact(s).normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu,"$1").replace(/đ/g,"d").normalize("NFC");
 const localVoice=()=>{try{return Array.from(window.speechSynthesis?.getVoices()||[]).some(v=>v.localService===true&&/^ja(?:[-_]|$)/i.test(v.lang))}catch{return false}};
 const compact=s=>String(s||"").replace(/[.\-]/g,"");
 let catalogPromise=null,strokePromise=null,strokeManifest=null,partPromise=null,activeMount=0,strokeOwner=null,fontsLoaded=false;
@@ -76,9 +79,31 @@ function prepareCatalog(m,kr,ka){
  entries.sort((a,b)=>baseOrder[a.kind]-baseOrder[b.kind]||(a.kind==="kanji"?gradeOrder[a.group]-gradeOrder[b.group]||(a.grade??99)-(b.grade??99)||(a.freq??99999)-(b.freq??99999)||cp(a.glyph)-cp(b.glyph):kanaOrder[a.group]-kanaOrder[b.group]||cp(a.glyph)-cp(b.glyph)||a.glyph.localeCompare(b.glyph,"ja")));
  return {entries,manifest:m,kanjiCount,groupCounts,kanaCount:ka.length,comboCount:entries.length-kanjiCount-ka.length};
 }
+function mergeVietnamese(catalog,data){
+ if(data?.schema!=="km-vietnamese-readings-v1"||data.baseKanjidicSHA256!==catalog.manifest.sha256||data.license!=="CC-BY-SA-4.0"||!Array.isArray(data.rows)||data.rows.length!==11328)throw Error("Vietnamese reading schema");
+ const entries=new Map(catalog.entries.filter(e=>e.kind==="kanji").map(e=>[e.glyph,e])),map=new Map();
+ const validReads=x=>listOK(x)&&x.length<=24&&x.every(v=>v.length>0&&v.length<=40&&v===v.normalize("NFC")&&/^[\p{Script=Latin}\p{M}]+$/u.test(v))&&new Set(x).size===x.length;
+ let kd=0,tc=0,ph=0,variant=0,gloss=0;
+ for(const row of data.rows){
+  if(!Array.isArray(row)||row.length!==6||!literalOK(row[0])||!entries.has(row[0])||map.has(row[0])||!row.slice(1,4).every(validReads)||!listOK(row[5])||row[5].length>5)throw Error("Vietnamese reading row");
+  const [g,kanjidic,thieu,phong,v,glosses]=row;
+  if(v!==null&&(!Array.isArray(v)||v.length!==2||g!=="𠮟"||v[0]!=="叱"||!validReads(v[1])||v[1].length!==1||v[1][0]!=="sất"))throw Error("variant reference");
+  kd+=Number(!!kanjidic.length);tc+=Number(!!thieu.length);ph+=Number(!!phong.length);variant+=Number(!!v);gloss+=Number(!!glosses.length);
+  map.set(g,{kanjidic,thieu,phong,variant:v,glosses});
+ }
+ const hasDirect=e=>{const d=map.get(e.glyph);return !!e.hv||!!(d?.kanjidic.length||d?.thieu.length||d?.phong.length)};
+ const total=[...entries.values()].filter(e=>hasDirect(e)||map.get(e.glyph)?.variant).length;
+ const joyo=[...entries.values()].filter(e=>e.group==="joyo"&&(hasDirect(e)||map.get(e.glyph)?.variant)).length;
+ if(kd!==11068||tc!==7892||ph!==121||variant!==1||gloss!==3||total!==11379||joyo!==2136||data.counts?.unionWithVariant!==total||data.counts?.joyoWithVariant!==joyo)throw Error("reading coverage");
+ for(const [g,v] of map)entries.get(g).vn=v;
+ catalog.vnLoaded=true;catalog.vnCount=total;return catalog;
+}
 function loadCatalog(){
  if(!catalogPromise)catalogPromise=(async()=>{const m=await verifiedJSON(DATA_DIR,"manifest.json",DATA_MANIFEST_PIN,null,200000,"no-cache");if(m.schema!=="km-kanjidic-v1"||!m.kana||m.kana.file!=="kana-script.json")throw Error("manifest");
- const [kr,ka]=await Promise.all([verifiedJSON(DATA_DIR,"kanjidic.json",m.sha256,m.bytes,12000000),verifiedJSON(DATA_DIR,m.kana.file,m.kana.sha256,m.kana.bytes,1000000)]);return prepareCatalog(m,kr,ka)})().catch(e=>{catalogPromise=null;throw e});
+ const [kr,ka,vr]=await Promise.all([verifiedJSON(DATA_DIR,"kanjidic.json",m.sha256,m.bytes,12000000),verifiedJSON(DATA_DIR,m.kana.file,m.kana.sha256,m.kana.bytes,1000000),verifiedJSON(DATA_DIR,"vietnamese-readings.json",VIETNAMESE_PIN,VIETNAMESE_BYTES,2000000).catch(()=>null)]);
+ const catalog=prepareCatalog(m,kr,ka);catalog.vnLoaded=false;catalog.vnCount=catalog.entries.filter(e=>e.kind==="kanji"&&e.hv).length;
+ if(vr)try{mergeVietnamese(catalog,vr)}catch{/* Keep the verified incumbent data available; don't claim missing supplement. */}
+ return catalog})().catch(e=>{catalogPromise=null;throw e});
  return catalogPromise;
 }
 function loadStrokeManifest(){
@@ -207,14 +232,90 @@ function curatedMap(cards,n4){
  }
  return map;
 }
-function searchIndex(entry,curated){
- const c=curated.get(entry.glyph);
- return normalizeSearch([entry.glyph,cpLabel(entry.glyph),entry.name,entry.roman,entry.hv,...(entry.on||[]),...(entry.kun||[]),...(entry.nanori||[]),...(entry.en||[]),c?.meaning,c?.reading,c?.card?.vi].filter(Boolean).join(" "));
+const tokenList=s=>s.match(/[\p{L}\p{M}\p{N}]+/gu)||[];
+function field(values){
+ const exact=values.filter(x=>typeof x==="string"&&x.trim()).map(normalizeExact),fold=exact.map(normalizeSearch);
+ return {exact:[...new Set(exact)],fold:[...new Set(fold)],exactTokens:new Set(exact.flatMap(tokenList)),foldTokens:new Set(fold.flatMap(tokenList))};
 }
-function summary(entry,curated){
- const c=curated.get(entry.glyph);
+function readingGroups(e){
+ const v=e.vn;
+ return [
+  {label:"Hán–Việt",values:v?.thieu||[],rank:5},
+  {label:"Âm Việt",values:v?.kanjidic||[],rank:7},
+  {label:"Hán–Việt",values:v?.phong||[],rank:8},
+  {label:"Âm Việt",values:e.hv?[e.hv]:[],rank:9},
+  {label:v?.variant?"Âm theo dị thể "+v.variant[0]:"Âm theo dị thể",values:v?.variant?.[1]||[],rank:10}
+ ];
+}
+function searchIndex(e,curated){
+ const c=curated.get(e.glyph),v=e.vn,reads=readingGroups(e).map(x=>({...x,field:field(x.values)}));
+ return {glyph:normalizeExact(e.glyph),codes:[...e.glyph].map(g=>"u+"+hex(cp(g)).toLowerCase()),reads,
+  gloss:field(v?.glosses||[]),vi:field([c?.meaning,c?.card?.vi]),en:field(e.en||[]),
+  roman:field([e.roman]),name:field([e.name]),
+  ja:[e.glyph,...(e.on||[]),...(e.kun||[]),...(e.nanori||[]),c?.reading].filter(Boolean).flatMap(x=>[normalizeExact(x),normalizeExact(compact(x))])
+ };
+}
+function queryFor(raw){
+ const exact=normalizeExact(raw),fold=normalizeSearch(raw),code=/^u\+[0-9a-f]{4,6}$/i.test(exact)?exact:null;
+ return {raw,exact,fold,code,japanese:/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u30fc]/u.test(exact),
+  accented:exact!==fold&&/\p{Script=Latin}/u.test(exact),words:tokenList(exact),foldWords:tokenList(fold)};
+}
+// Whole vocabulary tokens and exact field phrases (not arbitrary cross-field substring).
+// Prefix suggestions are shown only when there are no complete matches.
+function matchField(f,q,folded=false,prefix=false){
+ const needle=folded?q.fold:q.exact,words=folded?q.foldWords:q.words,vs=folded?f.fold:f.exact,tokens=folded?f.foldTokens:f.exactTokens;
+ if(!needle||!words.length)return -1;
+ if(vs.includes(needle))return 0;
+ if(words.every(w=>tokens.has(w)))return words.length===1?1:2;
+ if(prefix&&words.every(w=>w.length>=2&&[...tokens].some(t=>t.startsWith(w))))return 3;
+ return -1;
+}
+function scoreEntry(e,i,q){
+ if(!q.raw)return 0;
+ if(e.glyph===q.raw)return 0;
+ if(q.code)return i.codes.includes(q.code)?([...e.glyph].length===1?1:2):-1;
+ if(q.japanese){
+  if(i.glyph===q.exact)return 1;
+  if(i.ja.includes(q.exact))return 3;
+  if(i.ja.some(x=>x.startsWith(q.exact)))return 4;
+  if(i.ja.some(x=>x.includes(q.exact)))return 5;
+  return -1;
+ }
+ if(!q.words.length)return -1;
+ let best=Infinity;
+ const take=(f,start,folded=false,prefix=false)=>{const n=matchField(f,q,folded,prefix);if(n>=0)best=Math.min(best,start+n)};
+ for(const rd of i.reads)take(rd.field,rd.rank);
+ take(i.gloss,6);take(i.vi,12);
+ if(!q.accented){
+  for(const rd of i.reads)take(rd.field,20+rd.rank,true);
+  take(i.gloss,22,true);take(i.vi,30,true);
+  take(i.roman,14);take(i.en,16);take(i.name,18);
+ }
+ if(best!==Infinity)return best;
+ if(q.exact.length>=3){
+  for(const rd of i.reads)take(rd.field,100+rd.rank,false,true);
+  take(i.vi,112,false,true);take(i.gloss,106,false,true);
+  if(!q.accented){
+   for(const rd of i.reads)take(rd.field,120+rd.rank,true,true);
+   take(i.vi,132,true,true);take(i.gloss,126,true,true);take(i.roman,114,false,true);take(i.en,116,false,true);take(i.name,118,false,true);
+  }
+ }
+ return best===Infinity?-1:best;
+}
+function summary(entry,curated,q=null){
+ const c=curated.get(entry.glyph),v=entry.vn;
  if(entry.kind!=="kanji")return entry.roman||groupLabels[entry.group]||"";
+ if(q?.raw&&!q.japanese&&!q.code){
+  for(const g of readingGroups(entry)){
+   const f=field(g.values);if(matchField(f,q)>=0||!q.accented&&matchField(f,q,true)>=0)return g.label+": "+g.values.join(" · ");
+  }
+  if(v?.glosses.length&&(matchField(field(v.glosses),q)>=0||!q.accented&&matchField(field(v.glosses),q,true)>=0))return v.glosses[v.glosses.length-1];
+ }
  if(c?.meaning)return c.meaning;
+ if(v?.thieu.length)return "Hán–Việt: "+v.thieu.join(" · ");
+ if(v?.kanjidic.length)return "Âm Việt: "+v.kanjidic.join(" · ");
+ if(v?.phong.length)return "Hán–Việt: "+v.phong.join(" · ");
+ if(v?.variant)return "Âm theo "+v.variant[0]+": "+v.variant[1].join(" · ");
  if(entry.hv)return "Âm Việt: "+entry.hv;
  if(entry.en?.length)return "EN: "+entry.en[0];
  return entry.on?.[0]||entry.kun?.[0]||cpLabel(entry.glyph);
@@ -252,7 +353,13 @@ function openDetail(host,entry,curated,opener){
   detailRow(dl,"Âm On",(entry.on||[]).join(" · "),true);
   detailRow(dl,"Âm Kun",(entry.kun||[]).join(" · "),true);
   if(entry.nanori?.length)detailRow(dl,"Tên riêng",(entry.nanori||[]).join(" · "),true);
-  if(entry.hv)detailRow(dl,"Âm Việt (Unihan)",entry.hv);
+  const v=entry.vn,shown=new Set();
+  const showReading=(label,values)=>{const distinct=values.filter(x=>!shown.has(normalizeExact(x)));if(distinct.length){detailRow(dl,label,distinct.join(" · "));distinct.forEach(x=>shown.add(normalizeExact(x)))}};
+  if(v){showReading("Hán–Việt (Thiều Chửu)",v.thieu);showReading("Âm Việt (KANJIDIC2)",v.kanjidic);showReading("Hán–Việt (Phong Phan)",v.phong);
+   if(v.variant)detailRow(dl,"Âm theo dị thể "+v.variant[0],v.variant[1].join(" · ")+" (KANJIDIC2)");
+   if(!c?.meaning&&v.glosses.length)detailRow(dl,"Nghĩa Việt",v.glosses[v.glosses.length-1]);
+  }
+  if(entry.hv)showReading("Âm Việt (Unihan)",[entry.hv]);
   if(entry.en?.length)detailRow(dl,"Nghĩa tiếng Anh",entry.en.join("; "));else if(!c?.meaning)detailRow(dl,"Nghĩa","Chưa có dữ liệu nghĩa");
   if(entry.strokes)detailRow(dl,"Số nét (KANJIDIC2)",entry.strokes);
   if(entry.radical)detailRow(dl,"Bộ thủ",String.fromCodePoint(0x2f00+entry.radical-1)+" · số "+entry.radical,true);
@@ -271,7 +378,7 @@ function openDetail(host,entry,curated,opener){
  }else actions.append(html("span","km-char-missing","Chưa có âm thanh."));
  dialog.append(actions,status);
  const foot=html("footer","km-char-detail-foot");
- if(entry.kind==="kanji")foot.append(link("KANJIDIC2","https://www.edrdg.org/wiki/KANJIDIC_Project.html"),html("span","", " · "),link("Unihan","https://www.unicode.org/reports/tr38/"));
+ if(entry.kind==="kanji")foot.append(link("KANJIDIC2","https://www.edrdg.org/wiki/KANJIDIC_Project.html"),html("span","", " · "),link("Unihan","https://www.unicode.org/reports/tr38/"),html("span",""," · "),link("Nguồn âm Việt",DATA_DIR+"VIETNAMESE-READINGS-NOTICE.txt"));
  else foot.append(link("Unicode 18.0","https://www.unicode.org/versions/Unicode18.0.0/"));
  foot.append(html("span",""," · "),link("KanjiVG","https://kanjivg.tagaini.net/"));dialog.append(foot);
  close.onclick=()=>dialog.close();dialog.addEventListener("close",()=>{if(strokeOwner?.dialog===dialog&&strokeDialog.open)strokeDialog.close();window.KM_AUDIO?.stop();if(opener.isConnected)opener.focus({preventScroll:true});dialog.remove()},{once:true});
@@ -286,7 +393,7 @@ function mount(host,{cards=[],n4=[]}={}){
  const tabs=html("div","km-char-tabs");tabs.setAttribute("role","group");tabs.setAttribute("aria-label","Loại ký tự");
  const scriptLabels={all:"Tất cả",kanji:"Kanji",hira:"Hiragana",kata:"Katakana",signs:"Dấu"};
  const tabButtons={};for(const [k,v] of Object.entries(scriptLabels)){const b=button(v,"km-char-tab");b.dataset.script=k;b.setAttribute("aria-pressed",String(state.script===k));b.disabled=true;tabs.append(b);tabButtons[k]=b}panel.append(tabs);
- const filter=html("div","km-char-filter"),q=html("input","");q.type="search";q.placeholder="Tìm chữ, cách đọc, nghĩa, Unicode…";q.setAttribute("aria-label","Tìm ký tự");q.value=state.q;q.disabled=true;const group=html("select","");group.setAttribute("aria-label","Nhóm ký tự");group.disabled=true;filter.append(q,group);panel.append(filter);
+ const filter=html("div","km-char-filter"),q=html("input","");q.type="search";q.placeholder="Tìm chữ, Hán–Việt, nghĩa, Unicode…";q.setAttribute("aria-label","Tìm ký tự");q.value=state.q;q.disabled=true;const group=html("select","");group.setAttribute("aria-label","Nhóm ký tự");group.disabled=true;filter.append(q,group);panel.append(filter);
  const count=html("p","km-char-count","Đang tải dữ liệu chữ…");count.setAttribute("role","status");count.setAttribute("aria-live","polite");panel.append(count);
  const grid=html("div","km-char-grid");grid.setAttribute("aria-label","Kết quả ký tự");panel.append(grid);
  const retry=button("Thử lại");retry.hidden=true;panel.append(retry);
@@ -295,10 +402,12 @@ function mount(host,{cards=[],n4=[]}={}){
  host.append(panel);
  let catalog=null,entries=[],found=[],index=new Map(),timer;
  function options(){const groups=state.script==="kanji"?["joyo","name","other"]:state.script==="hira"||state.script==="kata"?["basic","voiced","combo","old","half"]:[];if(state.group!=="all"&&!groups.includes(state.group))state.group="all";group.replaceChildren(new Option("Mọi nhóm","all"),...groups.map(k=>new Option(groupLabels[k],k)));group.value=state.group;group.hidden=!groups.length}
- function select(){if(!catalog)return;const needle=normalizeSearch(state.q.trim()),words=needle.split(/\s+/).filter(Boolean),raw=state.q.trim();found=entries.filter(e=>(state.script==="all"||e.kind===state.script)&&(state.group==="all"||e.group===state.group)&&words.every(w=>index.get(e.id).includes(w)));
- if(raw)found.sort((a,b)=>Number(b.glyph===raw)-Number(a.glyph===raw)||Number(normalizeSearch(b.glyph)===needle)-Number(normalizeSearch(a.glyph)===needle));
+ function select(){if(!catalog)return;const query=queryFor(state.q.trim());
+ const candidates=entries.filter(e=>(state.script==="all"||e.kind===state.script)&&(state.group==="all"||e.group===state.group));
+ if(query.raw){let ranked=candidates.map(e=>({e,score:scoreEntry(e,index.get(e.id),query)})).filter(x=>x.score>=0);if(ranked.some(x=>x.score<100))ranked=ranked.filter(x=>x.score<100);ranked.sort((a,b)=>a.score-b.score);found=ranked.map(x=>x.e)}
+ else found=candidates;
  const pages=Math.max(1,Math.ceil(found.length/PAGE));state.page=Math.max(0,Math.min(state.page,pages-1));const start=state.page*PAGE,end=Math.min(start+PAGE,found.length);const cards=document.createDocumentFragment();
- for(const e of found.slice(start,end)){const c=button("","km-char-tile"),g=jp(html("strong","km-char-glyph",e.category?.startsWith("M")?"◌"+e.glyph:e.glyph)),s=html("span","km-char-summary",summary(e,curated));c.append(g,s);c.setAttribute("aria-label",e.glyph+" · "+summary(e,curated));c.title=cpLabel(e.glyph);c.onclick=()=>openDetail(panel,e,curated,c);cards.append(c)}grid.replaceChildren(cards);
+ for(const e of found.slice(start,end)){const c=button("","km-char-tile"),g=jp(html("strong","km-char-glyph",e.category?.startsWith("M")?"◌"+e.glyph:e.glyph)),label=summary(e,curated,query),s=html("span","km-char-summary",label);c.append(g,s);c.setAttribute("aria-label",e.glyph+" · "+label);c.title=cpLabel(e.glyph);c.onclick=()=>openDetail(panel,e,curated,c);cards.append(c)}grid.replaceChildren(cards);
  count.textContent=found.length?fmt(found.length)+" mục · "+fmt(start+1)+"–"+fmt(end):"Không tìm thấy ký tự.";
  pag.hidden=found.length<=PAGE;pageBox.max=String(pages);pageBox.value=String(state.page+1);totalPages.textContent="/ "+fmt(pages);prev.disabled=state.page===0;next.disabled=state.page>=pages-1;
  for(const [k,b] of Object.entries(tabButtons))b.setAttribute("aria-pressed",String(state.script===k));
@@ -310,9 +419,9 @@ function mount(host,{cards=[],n4=[]}={}){
  for(const [k,b] of Object.entries(tabButtons))b.onclick=()=>{if(state.script===k)return;state.script=k;state.group="all";state.page=0;options();select()};
  group.onchange=()=>{state.group=group.value;state.page=0;select()};
  q.oninput=()=>{state.q=q.value;state.page=0;clearTimeout(timer);timer=setTimeout(()=>{if(live())select()},70)};
- function strokeScope(){if(!live()||!catalog)return;const n=strokeManifest?catalog.entries.filter(e=>e.kind==="kanji"&&(hasCuratedStroke(e.glyph)||strokeManifest.coverage.has(cp(e.glyph)))).length:null;scope.textContent=fmt(catalog.kanjiCount)+" Kanji JIS · "+fmt(catalog.kanaCount)+" ký tự kana Unicode 18 · "+fmt(catalog.comboCount)+" âm ghép"+(n===null?"":" · "+fmt(n)+"/"+fmt(catalog.kanjiCount)+" Kanji có nét mẫu")}
- async function boot(){retry.hidden=true;count.textContent="Đang tải dữ liệu chữ…";try{catalog=await loadCatalog();if(!live())return;entries=catalog.entries;index=new Map(entries.map(e=>[e.id,searchIndex(e,curated)]));for(const [k,b] of Object.entries(tabButtons)){const n=k==="all"?entries.length:entries.filter(e=>e.kind===k).length;b.textContent=scriptLabels[k]+" "+fmt(n);b.disabled=false}q.disabled=group.disabled=false;options();strokeScope();select();void loadStrokeManifest().then(strokeScope).catch(()=>{})}catch{if(live()){count.textContent="Chưa tải được thư viện chữ. Kiểm tra kết nối.";retry.hidden=false;}}}
- retry.onclick=()=>void boot();void boot();
+ function strokeScope(){if(!live()||!catalog)return;const n=strokeManifest?catalog.entries.filter(e=>e.kind==="kanji"&&(hasCuratedStroke(e.glyph)||strokeManifest.coverage.has(cp(e.glyph)))).length:null;scope.textContent=fmt(catalog.kanjiCount)+" Kanji JIS · "+fmt(catalog.kanaCount)+" ký tự kana Unicode 18 · "+fmt(catalog.comboCount)+" âm ghép"+(n===null?"":" · "+fmt(n)+"/"+fmt(catalog.kanjiCount)+" Kanji có nét mẫu")+" · Âm Việt "+fmt(catalog.vnCount)+"/"+fmt(catalog.kanjiCount)+(catalog.vnLoaded?"":" (chưa tải bổ sung)")}
+ async function boot(){retry.hidden=true;count.textContent="Đang tải dữ liệu chữ…";try{catalog=await loadCatalog();if(!live())return;entries=catalog.entries;index=new Map(entries.map(e=>[e.id,searchIndex(e,curated)]));for(const [k,b] of Object.entries(tabButtons)){const n=k==="all"?entries.length:entries.filter(e=>e.kind===k).length;b.textContent=scriptLabels[k]+" "+fmt(n);b.disabled=false}q.disabled=group.disabled=false;options();strokeScope();select();retry.hidden=catalog.vnLoaded;void loadStrokeManifest().then(strokeScope).catch(()=>{})}catch{if(live()){count.textContent="Chưa tải được thư viện chữ. Kiểm tra kết nối.";retry.hidden=false;}}}
+ retry.onclick=()=>{if(catalog&&!catalog.vnLoaded)catalogPromise=null;void boot()};void boot();
 }
 return Object.freeze({mount});
 })();

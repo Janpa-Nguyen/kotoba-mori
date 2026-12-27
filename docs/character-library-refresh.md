@@ -12,3 +12,17 @@ pwsh -NoProfile -File scripts/character-library/import-kanjidic.ps1 -SourceDirec
 The importer refuses overwrite and verifies byte-identical output on the second command. The source version, output counts and hashes must be compared with the previous release; do not assume the old counts will stay fixed. If Unicode version or schema changes, review and update the importer first. The six generated files include a codepoint inventory for audit; publish only the five runtime files (manifest.json, kanjidic.json, kana-script.json, NOTICE.txt, UNICODE-LICENSE.txt). Do not copy raw source files into `dist`.
 
 Before release, update the exact runtime manifest pin and count checks in character-library.js, validate raw codepoint identities, font and KanjiVG coverage against the new catalog, repin service-worker core assets, and run native UI/cache tests. Preserve separate source licenses and keep existing private provider inputs outside this repository. A stale or failed import does not replace the published dataset.
+
+
+## Vietnamese reading supplement
+
+The separate `vietnamese-readings.json` reference uses the explicit KANJIDIC2 `r_type=vietnam` readings, exact Thiều Chửu Hán–Việt readings, and a missing-only factual MIT list. See `VIETNAMESE-READINGS-NOTICE.txt` for pinned source files, provenance and licenses; existing Unihan Quốc ngữ readings stay distinct. This is not a full Vietnamese meaning translation.
+
+After a dictionary refresh, keep the raw source snapshots outside the repository. Obtain the source files at the exact URLs/versions in the supplemental JSON: the KANJIDIC2 gzip, `TudienThienChuu.tab`, `TudienThienChuu.toml`, source `LICENSE`, and the Phong Phan files saved as `phong-hanviet.csv`, `phong-README.md`, `phong-LICENSE`. Check their source hashes and licenses. Use the pinned recipe with a NEW output folder:
+
+```powershell
+python scripts/character-library/build-vietnamese-readings.py --kanjidic PATH_TO_PINNED_KANJIDIC_GZ --catalog PATH_TO_GENERATED_KANJIDIC_JSON --sources PATH_TO_VERIFIED_SOURCES --out NEW_REVIEW_DIRECTORY
+python scripts/character-library/build-vietnamese-readings.py --kanjidic PATH_TO_PINNED_KANJIDIC_GZ --catalog PATH_TO_GENERATED_KANJIDIC_JSON --sources PATH_TO_VERIFIED_SOURCES --out NEW_REVIEW_DIRECTORY --verify
+```
+
+The recipe pins the current source snapshot, base catalog, counts and the single attested 𠮟/叱 variant; when updating, review those exact pins and source counts first. Copy only the four generated runtime files from the verified output. Repin the library JavaScript and service-worker core, rerun exact-accent/Unicode/old-browser-cache tests, and retain all source notices. Do not infer missing readings or normalize raw glyph identities.
